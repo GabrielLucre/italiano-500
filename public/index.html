@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Italiano 500</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🇮🇹</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="flag"><i></i><i></i><i></i></span>
+      <div><strong>Italiano 500</strong><small>parole attive</small></div>
+    </div>
+
+    <div class="mini-progress" id="miniProgress">
+      <div class="mini-top"><b id="miniTotal">0</b><span>/ 500 palavras</span></div>
+      <div class="bar"><div id="miniBar"></div></div>
+      <div class="mini-meta"><span id="miniToday">+0 hoje</span><span id="miniStreak">🔥 0</span></div>
+    </div>
+
+    <nav>
+      <a href="#aula" data-view="aula"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/></svg>Aula</a>
+      <a href="#painel" data-view="painel"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Painel</a>
+      <a href="#vocabulario" data-view="vocabulario"><svg viewBox="0 0 24 24"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11"/></svg>Vocabulário</a>
+      <a href="#flashcards" data-view="flashcards"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="14" height="14" rx="2"/><path d="M7 2h12a2 2 0 0 1 2 2v12"/></svg>Flashcards <em class="badge" id="dueBadge" hidden>0</em></a>
+      <a href="#ajustes" data-view="ajustes"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>Ajustes</a>
+    </nav>
+
+    <div class="side-links">
+      <span>Atalhos</span>
+      <a href="https://chatgpt.com/" target="_blank" rel="noopener">ChatGPT voz ↗</a>
+      <a href="https://pt.forvo.com/languages/it/" target="_blank" rel="noopener">Forvo ↗</a>
+      <a href="https://translate.google.com/?sl=it&tl=pt" target="_blank" rel="noopener">Google Tradutor ↗</a>
+      <a href="https://context.reverso.net/traducao/italiano-portugues/" target="_blank" rel="noopener">Reverso Context ↗</a>
+    </div>
+  </aside>
+
+  <main>
+    <!-- AULA -->
+    <section class="view" id="view-aula">
+      <div class="chat-wrap">
+        <header class="view-head">
+          <div>
+            <h1 id="lessonTitle">Aula</h1>
+            <p class="sub" id="lessonSub">Converse em italiano. Pode misturar português quando faltar palavra.</p>
+          </div>
+          <div class="head-actions">
+            <button class="btn ghost" id="btnGpt" title="Copia um roteiro com seu vocabulário e abre o ChatGPT">🎧 Treinar no ChatGPT voz</button>
+            <button class="btn ghost" id="btnEnd" hidden>Encerrar aula</button>
+          </div>
+        </header>
+
+        <div class="chat" id="chat">
+          <div class="empty" id="chatEmpty">
+            <div class="empty-art">Ciao!</div>
+            <p>Cada palavra que você usar certo numa frase entra no contador, direto no banco.<br>Erros e palavras em português viram flashcards.</p>
+            <input id="topicInput" class="input" placeholder="Tema de hoje (opcional): comida, viagem, trabalho…">
+            <button class="btn primary big" id="btnStart">Começar aula</button>
+          </div>
+        </div>
+
+        <div class="composer" id="composer" hidden>
+          <div class="quick">
+            <button data-cmd="PAUSA">PAUSA</button>
+            <button data-cmd="POR QUÊ?">POR QUÊ?</button>
+            <button data-cmd="MAIS FÁCIL">MAIS FÁCIL</button>
+            <button data-cmd="MAIS DIFÍCIL">MAIS DIFÍCIL</button>
+            <span class="hint">Selecione qualquer palavra para ouvir, ver no Forvo ou traduzir</span>
+          </div>
+          <form id="form">
+            <button type="button" class="icon-btn" id="btnMic" title="Ditar em italiano">
+              <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+            </button>
+            <textarea id="input" rows="1" placeholder="Scrivi in italiano…  (Enter envia, Shift+Enter quebra linha)"></textarea>
+            <button class="btn primary" id="btnSend">Enviar</button>
+          </form>
+        </div>
+      </div>
+
+      <aside class="lesson-side">
+        <div class="card">
+          <h3>Nesta aula</h3>
+          <div class="chips" id="lessonNew"><span class="muted">Nenhuma palavra nova ainda.</span></div>
+        </div>
+        <div class="card">
+          <h3>Para usar na conversa</h3>
+          <p class="muted small">Palavras das caixas 1 e 2 — tente encaixar.</p>
+          <div class="chips" id="lessonBoxes"></div>
+        </div>
+        <div class="card">
+          <h3>Ajustes ativos</h3>
+          <ul class="adj-list compact" id="lessonAdj"></ul>
+        </div>
+      </aside>
+    </section>
+
+    <!-- PAINEL -->
+    <section class="view" id="view-painel">
+      <header class="view-head"><div><h1>Painel</h1><p class="sub">Tudo que está no banco, sem depender do chat.</p></div></header>
+      <div class="dash">
+        <div class="card hero">
+          <svg class="ring" viewBox="0 0 120 120">
+            <circle cx="60" cy="60" r="52" class="ring-bg"/>
+            <circle cx="60" cy="60" r="52" class="ring-fg" id="ring"/>
+          </svg>
+          <div class="hero-text">
+            <div class="hero-num"><b id="heroTotal">0</b><span>/500</span></div>
+            <p id="heroMsg">palavras ativas</p>
+          </div>
+        </div>
+        <div class="stats">
+          <div class="card stat"><span>Novas hoje</span><b id="stToday">0</b></div>
+          <div class="card stat"><span>Sequência</span><b id="stStreak">0</b><small>dias</small></div>
+          <div class="card stat"><span>Aulas</span><b id="stLessons">0</b></div>
+          <div class="card stat link" data-go="flashcards"><span>Para revisar</span><b id="stDue">0</b><small>cartões →</small></div>
+        </div>
+        <div class="card wide">
+          <div class="card-head"><h3>Palavras novas por dia</h3><span class="muted small">últimos 30 dias</span></div>
+          <div id="chartDays" class="chart"></div>
+        </div>
+        <div class="card">
+          <h3>Caixas dos flashcards</h3>
+          <div id="boxes" class="boxes"></div>
+        </div>
+        <div class="card">
+          <h3>Aulas</h3>
+          <div id="lessonList" class="lesson-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VOCABULÁRIO -->
+    <section class="view" id="view-vocabulario">
+      <header class="view-head">
+        <div><h1>Vocabulário</h1><p class="sub" id="vocabSub"></p></div>
+        <button class="btn primary" id="btnAddWord">+ Adicionar palavra</button>
+      </header>
+      <div class="toolbar">
+        <input class="input" id="vocabSearch" placeholder="Buscar em italiano ou português…">
+        <div class="seg" id="vocabFilter">
+          <button data-f="all" class="on">Todas</button>
+          <button data-f="counted">Ativas</button>
+          <button data-f="cards">Em revisão</button>
+          <button data-f="learned">Aprendidas</button>
+        </div>
+      </div>
+      <div class="card table-card">
+        <table class="words">
+          <thead><tr><th>Italiano</th><th>Português</th><th>Exemplo</th><th>Usos</th><th>Caixa</th><th></th></tr></thead>
+          <tbody id="wordRows"></tbody>
+        </table>
+        <div class="empty-small" id="vocabEmpty" hidden>Nada por aqui ainda. Comece uma aula!</div>
+      </div>
+    </section>
+
+    <!-- FLASHCARDS -->
+    <section class="view" id="view-flashcards">
+      <header class="view-head"><div><h1>Flashcards</h1><p class="sub" id="fcSub"></p></div></header>
+      <div class="fc-stage" id="fcStage"></div>
+    </section>
+
+    <!-- AJUSTES -->
+    <section class="view" id="view-ajustes">
+      <header class="view-head"><div><h1>Ajustes</h1><p class="sub">Regras que o tutor segue. Ele mesmo cria quando você reclama ou repete um erro.</p></div></header>
+      <div class="settings">
+        <div class="card">
+          <h3>Ajustes do tutor <span class="muted small">(máx. 10)</span></h3>
+          <ul class="adj-list" id="adjList"></ul>
+          <form id="adjForm" class="row"><input class="input" id="adjInput" placeholder="ex.: frases mais curtas"><button class="btn">Adicionar</button></form>
+        </div>
+        <div class="card">
+          <h3>Tutor (modelo de IA)</h3>
+          <div class="seg" id="providerSeg">
+            <button data-p="claude">Claude</button>
+            <button data-p="openrouter">OpenRouter</button>
+          </div>
+          <p class="muted small" id="providerInfo"></p>
+        </div>
+        <div class="card">
+          <h3>Voz</h3>
+          <label class="field">Voz italiana <select class="input" id="voiceSel"></select></label>
+          <label class="field">Velocidade <input type="range" id="rate" min="0.5" max="1.2" step="0.05"><span id="rateVal"></span></label>
+          <button class="btn ghost" id="btnTestVoice">🔊 Testar: “Buongiorno, come stai?”</button>
+          <p class="muted small" id="voiceWarn"></p>
+        </div>
+        <div class="card">
+          <h3>Importar progresso antigo</h3>
+          <p class="muted small">Cole aqui o último bloco <code>SALVAR</code> do chat.</p>
+          <textarea class="input" id="importText" rows="5" placeholder="SALVAR&#10;aula: 7 | total: 23/500&#10;caixas: mangiare(c2,a6), ieri(c1,a7)…&#10;ajustes: frases curtas"></textarea>
+          <button class="btn" id="btnImport">Importar</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- popover de palavra -->
+  <div class="pop" id="pop" hidden>
+    <b id="popWord"></b>
+    <div class="pop-actions">
+      <button data-a="speak" title="Ouvir">🔊</button>
+      <button data-a="slow" title="Ouvir devagar">🐢</button>
+      <a data-a="forvo" target="_blank" rel="noopener">Forvo</a>
+      <a data-a="gt" target="_blank" rel="noopener">Tradutor</a>
+      <a data-a="wr" target="_blank" rel="noopener">WordRef</a>
+      <a data-a="rev" target="_blank" rel="noopener">Reverso</a>
+      <button data-a="card" title="Criar flashcard">+ card</button>
+    </div>
+  </div>
+
+  <dialog id="modal"><div id="modalBody"></div></dialog>
+  <div class="toast" id="toast"></div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

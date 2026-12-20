@@ -1,0 +1,235 @@
+// Tutor de conversa. O banco é a fonte da verdade; o modelo só conversa e reporta o que gravar.
+//
+// Provedores:
+//  - claude: Claude Code headless (`claude -p`), usa sua assinatura. Uma SESSÃO POR AULA:
+//    a 1ª mensagem cria a sessão com o estado completo do banco; as seguintes usam --resume e mandam
+//    só a mensagem nova + um estado curto (o histórico vem do cache de prompt, bem mais barato).
+//    Se a sessão sumir, ela é recriada a partir do banco.
+//  - openrouter: API compatível com OpenAI. Sem sessão: manda o histórico da aula como mensagens
+//    (prefixo estável, bom para cache) e o estado no fim.
+import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as store from './db.js';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const SESSIONS_DIR = join(ROOT, 'data', 'sessions'); // cwd das sessões do Claude: não poluem seus projetos
+mkdirSync(SESSIONS_DIR, { recursive: true });
+
+export const PROVIDERS = ['claude', 'openrouter'];
+export const currentProvider = () => store.getSetting('provider', process.env.TUTOR_PROVIDER || 'claude');
+
+const SYSTEM = `Você é um tutor de conversação em italiano pelo método das 500 palavras mais frequentes.
+O aluno é brasileiro. O progresso dele vem de um banco de dados: cada mensagem traz uma linha ESTADO
+atualizada. Ela vale mais do que o que você lembra da conversa (revisões e edições acontecem fora do chat).
+
+CONVERSA
+- Fale sempre em italiano, usando quase só palavras muito frequentes.
+  No começo (total < 100): frases curtas, presente, 1 ideia por frase. Aumente aos poucos.
+- Palavra que o aluno provavelmente não conhece: tradução entre parênteses na 1ª vez. Ex.: "Ho fame (estou com fome)".
+- O aluno pode misturar português quando não souber uma palavra. Isso não é erro.
+- Se o aluno escreveu em italiano, comece com a frase dele corrigida numa linha própria: "✏️ <frase correta>".
+  Palavras que vieram do português ou foram corrigidas ficam em **negrito**. Sem explicar gramática.
+- Termine sempre com uma pergunta simples.
+- Use naturalmente na conversa as palavras de "caixas_1_2".
+- Respostas curtas: no máximo 4 frases além da correção.
+- Não fale de pronúncia: a interface tem botões de áudio e Forvo.
+- Quando total ≥ 500, a gramática entra: 1 regra curta por aula.
+
+INÍCIO DE AULA (mensagem "[INICIAR AULA]")
+- Cumprimente em italiano. Se "revisar" tiver palavras, faça a revisão: pergunte em português uma por vez
+  ("Como se diz 'ontem'?"), até 5, caixas menores primeiro. Depois comece a conversa.
+- Se total = 0, pergunte (em português simples) do que o aluno gosta de conversar.
+
+COMANDOS DO ALUNO
+PAUSA → explique em português · POR QUÊ? → explique a última correção em português ·
+MAIS DIFÍCIL / MAIS FÁCIL → ajuste o nível e registre em ajustes_add.
+
+REGISTRO NO BANCO (obrigatório, sempre no fim de TODA resposta)
+Depois do texto, escreva exatamente um bloco assim:
+\`\`\`db
+{"usadas":[{"it":"mangiare","pt":"comer"}],"cards":[{"it":"ieri","pt":"ontem","frase":"frase do aluno"}],"revisoes":[{"it":"casa","ok":true}],"tema":null,"ajustes_add":[],"ajustes_rm":[]}
+\`\`\`
+- usadas: palavras italianas que o ALUNO usou corretamente NA ÚLTIMA mensagem dele (não as suas).
+  Use a forma de dicionário: verbo no infinitivo, substantivo/adjetivo no singular masculino ("ho mangiato" → avere, mangiare).
+  Inclua artigos, preposições e pronomes também. Repetidas também entram (o banco conta repetições).
+- cards: palavra que o aluno disse em português ou errou → vira flashcard. "frase" = frase do aluno como exemplo.
+- revisoes: respostas do aluno às perguntas de revisão (ok = acertou).
+- tema: assunto da conversa em 2–4 palavras em português, ou null.
+- ajustes_add / ajustes_rm: se o aluno reclamar, pedir algo diferente ou repetir o mesmo erro 3 vezes,
+  crie uma regra curta (ex.: "frases mais curtas", "reforçar il/la"). Para remover, repita o texto exato.
+- Listas vazias quando não houver nada. JSON válido, numa linha só.`;
+
+const REMINDER = '(Responda e termine com o bloco ```db```.)';
+
+// ---------- contexto vindo do banco ----------
+function shortState() {
+  const { total, revisar, caixas_1_2, ajustes } = store.tutorState();
+  return { total, revisar, caixas_1_2, ajustes };
+}
+const asStudent = (text) => (text === '[INICIAR AULA]' ? text : `ALUNO: ${text}`);
+
+/** Prompt completo, para começar (ou recriar) uma sessão: estado inteiro + o que já houve na aula. */
+function fullPrompt(lesson, userText) {
+  const history = store.lessonMessages(lesson.id)
+    .map((m) => `${m.role === 'user' ? 'ALUNO' : 'TUTOR'}: ${m.content}`).join('\n\n');
+  return `${history ? `CONVERSA ATÉ AGORA (aula ${lesson.id}, retomada)\n${history}\n\n` : ''}ESTADO (do banco)
+${JSON.stringify(store.tutorState())}
+
+${asStudent(userText)}
+${REMINDER}`;
+}
+
+// ---------- provedor: Claude Code ----------
+function runClaude(args, prompt) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.env.CLAUDE_BIN || 'claude', args, { cwd: SESSIONS_DIR, stdio: ['pipe', 'pipe', 'pipe'] });
+    let out = '';
+    let err = '';
+    child.stdout.on('data', (d) => (out += d));
+    child.stderr.on('data', (d) => (err += d));
+    child.on('error', (e) => reject(new Error(`não consegui rodar o Claude Code (${e.message}). Ele está instalado e no PATH?`)));
+    child.on('close', (code) => {
+      let json;
+      try { json = JSON.parse(out); } catch {
+        return reject(new Error(`Claude saiu com código ${code}: ${(err || out).slice(0, 400)}`));
+      }
+      if (json.is_error) return reject(new Error(json.result || 'erro do Claude'));
+      const u = json.usage || {};
+      resolve({
+        raw: json.result ?? '',
+        uso: {
+          entrada: u.input_tokens ?? 0,
+          cache_lido: u.cache_read_input_tokens ?? 0,
+          cache_gravado: u.cache_creation_input_tokens ?? 0,
+          saida: u.output_tokens ?? 0,
+          usd: json.total_cost_usd ?? null,
+        },
+      });
+    });
+    child.stdin.end(prompt);
+  });
+}
+
+async function claudeTurn(lesson, userText) {
+  const base = ['-p', '--output-format', 'json', '--tools', '', '--strict-mcp-config',
+    '--setting-sources', '', '--system-prompt', SYSTEM];
+  if (process.env.TUTOR_MODEL) base.push('--model', process.env.TUTOR_MODEL);
+
+  if (process.env.TUTOR_SESSION === 'off') { // modo antigo, uma chamada isolada por mensagem
+    return { ...(await runClaude([...base, '--no-session-persistence'], fullPrompt(lesson, userText))), sessao: 'nenhuma' };
+  }
+  if (lesson.session_id) {
+    try {
+      const short = `ESTADO ${JSON.stringify(shortState())}\n\n${asStudent(userText)}\n${REMINDER}`;
+      const r = await runClaude([...base, '--resume', lesson.session_id], short);
+      // total_cost_usd de uma sessão retomada é acumulado: guarda o total e registra só a diferença
+      const key = `custo_sessao:${lesson.session_id}`;
+      const before = Number(store.getSetting(key, 0));
+      if (r.uso.usd != null) { store.setSetting(key, r.uso.usd); r.uso.usd = Math.max(0, r.uso.usd - before); }
+      return { ...r, sessao: 'continuada' };
+    } catch (e) {
+      console.warn(`sessão ${lesson.session_id} não pôde ser retomada (${e.message}); recriando a partir do banco`);
+    }
+  }
+  const id = randomUUID();
+  const r = await runClaude([...base, '--session-id', id], fullPrompt(lesson, userText));
+  store.setLessonSession(lesson.id, id);
+  if (r.uso.usd != null) store.setSetting(`custo_sessao:${id}`, r.uso.usd);
+  return { ...r, sessao: lesson.session_id ? 'recriada' : 'nova' };
+}
+
+// ---------- provedor: OpenRouter ----------
+async function openrouterTurn(lesson, userText) {
+  const key = process.env.OPENROUTER_API_KEY;
+  if (!key || key === 'CHAVE_AQUI') {
+    throw new Error('OpenRouter sem chave: coloque OPENROUTER_API_KEY no arquivo .env e reinicie (npm start), ou volte o tutor para Claude em Ajustes.');
+  }
+  const history = store.lessonMessages(lesson.id).slice(-40).map((m) => ({
+    role: m.role === 'user' ? 'user' : 'assistant',
+    content: m.role === 'user' ? asStudent(m.content) : m.content,
+  }));
+  const messages = [
+    { role: 'system', content: SYSTEM },
+    ...history,
+    { role: 'user', content: `ESTADO (do banco)\n${JSON.stringify(store.tutorState())}\n\n${asStudent(userText)}\n${REMINDER}` },
+  ];
+  const providers = (process.env.OPENROUTER_PROVIDERS || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST',
+    signal: AbortSignal.timeout(90_000),
+    headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json', 'x-title': 'Italiano 500' },
+    body: JSON.stringify({
+      model: process.env.OPENROUTER_MODEL || 'deepseek/deepseek-v4.1-flash-1214',
+      messages,
+      provider: {
+        ...(providers.length ? { order: providers, allow_fallbacks: false } : {}),
+        data_collection: 'deny',
+      },
+      reasoning: { enabled: false },
+      usage: { include: true },
+    }),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || json.error) throw new Error(`OpenRouter: ${json.error?.message || res.statusText}`);
+  const u = json.usage || {};
+  return {
+    raw: json.choices?.[0]?.message?.content ?? '',
+    uso: {
+      entrada: (u.prompt_tokens ?? 0) - (u.prompt_tokens_details?.cached_tokens ?? 0),
+      cache_lido: u.prompt_tokens_details?.cached_tokens ?? 0,
+      cache_gravado: 0,
+      saida: u.completion_tokens ?? 0,
+      usd: u.cost ?? null,
+    },
+    sessao: 'nenhuma',
+  };
+}
+
+// ---------- resposta → banco ----------
+function parseReply(raw) {
+  const m = raw.match(/```db\s*([\s\S]*?)```/);
+  let data = {};
+  let ok = false;
+  if (m) {
+    try { data = JSON.parse(m[1].trim()); ok = true; } catch { /* bloco malformado */ }
+  }
+  const text = raw.replace(/```db[\s\S]*?(```|$)/, '').trim();
+  return { text, data, ok };
+}
+
+function apply(data) {
+  const arr = (x) => (Array.isArray(x) ? x : []);
+  const meta = { novas: [], usadas: [], cards: [], revisoes: [], ajustes: [] };
+  for (const w of arr(data.usadas)) {
+    if (!w?.it) continue;
+    (store.useWord({ it: w.it, pt: w.pt }) ? meta.novas : meta.usadas).push(w.it.toLowerCase());
+  }
+  for (const c of arr(data.cards)) {
+    const it = c?.it && store.addCard({ it: c.it, pt: c.pt, example: c.frase });
+    if (it) meta.cards.push(it);
+  }
+  for (const r of arr(data.revisoes)) {
+    try { meta.revisoes.push({ ...store.reviewWord(r.it, !!r.ok), ok: !!r.ok }); } catch { /* palavra desconhecida */ }
+  }
+  for (const a of arr(data.ajustes_add)) { store.addAdjustment(a); meta.ajustes.push(`+ ${a}`); }
+  for (const a of arr(data.ajustes_rm)) { store.removeAdjustment(a); meta.ajustes.push(`− ${a}`); }
+  if (data.tema) store.setLessonTopic(data.tema);
+  meta.total = store.stats().total;
+  return meta;
+}
+
+/** Um turno de conversa. Grava a mensagem do aluno, a resposta do tutor e as palavras. */
+export async function chat(userText) {
+  const lesson = store.startLesson();
+  const provider = currentProvider();
+  const turn = provider === 'openrouter' ? openrouterTurn : claudeTurn;
+  const r = await turn(lesson, userText); // se falhar, nada é gravado e dá para reenviar
+  if (userText !== '[INICIAR AULA]') store.addMessage('user', userText);
+  const { text, data, ok } = parseReply(r.raw);
+  const meta = { ...apply(data), db_ok: ok, provider, sessao: r.sessao, uso: r.uso };
+  store.addMessage('tutor', text, meta);
+  return { lesson: lesson.id, text, meta };
+}

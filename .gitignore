@@ -1,0 +1,4 @@
+data/*.db*
+data/sessions/
+node_modules/
+.env

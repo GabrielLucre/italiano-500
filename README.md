@@ -68,11 +68,15 @@ Se o modelo não mandar o bloco de registro, aparece **⚠ não gravou no banco*
   (Shift + botão direito abre o menu do navegador.)
   **🎧 Treinar no ChatGPT voz** copia um roteiro com o seu vocabulário e abre o ChatGPT. Depois é só tocar no ícone de voz.
 - **Painel**: progresso até 500, palavras novas por dia, sequência de dias, caixas, histórico das aulas.
-- **Vocabulário**: a **Lista das 500** (o que já usa, está em revisão ou falta) e as suas palavras, com busca, filtros, edição, e áudio e links externos para cada palavra.
+  Na abertura, escolha conversa livre ou uma **situação** (bar, hotel, médico, entrevista…): o tutor vira o personagem e você tem objetivos a cumprir.
+  Os **flashcards aparecem na aula**: até 5 no aquecimento, 1 a cada 4 mensagens e os erros da aula no fim. Não gastam tokens; dá para pular ou desligar em Ajustes → Estudo.
+- **Palavras**: a **Lista das 500** (o que já usa, está em revisão ou falta) e as suas palavras, com busca, filtros, edição, e áudio e links externos para cada palavra.
+  Em **Meus erros** fica o caderno de erros: o que você escreveu, o certo e quantas vezes. Acertar 3 vezes seguidas no treino marca como dominado.
+- **Histórias**: textos curtos escritos para o seu nível, com áudio, tradução, 3 palavras novas e perguntas. Só criar a história gasta tokens.
 - **Flashcards**: sistema de caixas (Leitner): caixa 1 todo dia, 2 a cada 2 dias, 3 a cada 4, 4 a cada 8, 5 aprendida.
   Treinos: cartão, completar a lacuna, ditado e montar a frase; **Misto** alterna. Todos movem as mesmas caixas.
   Responda digitando ou falando, ouça a palavra e grave a sua voz para comparar. Atalhos: espaço vira o cartão, 1 = errei, 2 = acertei, Enter aceita a correção.
-- **Ajustes**: regras do tutor (auto-melhora), voz e velocidade, e importação de um bloco `SALVAR` antigo.
+- **Ajustes**: regras do tutor (auto-melhora), meta diária, voz e velocidade, e importação de um bloco `SALVAR` antigo.
 
 ## Usar no terminal com o Claude Code
 

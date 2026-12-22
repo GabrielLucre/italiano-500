@@ -88,3 +88,36 @@ test('edição: duplicada dá 409 e trocar o exemplo limpa forma e tradução', 
   store.updateWord(id, { example: 'Voglio bere.' });
   assert.equal(word('bere').form, null);
 });
+
+test('caderno de erros: repete, domina com 3 acertos e reabre se errar de novo', () => {
+  const erro = { errado: 'io gostare', certo: 'mi piace', tipo: 'Verbo', frase: 'Mi piace la pizza.' };
+  assert.equal(store.addMistake(erro), true);
+  assert.equal(store.addMistake({ errado: 'Ciao!', certo: 'ciao' }), false); // só pontuação
+  store.addMistake({ ...erro, errado: 'Io gostare' });
+  let [m] = store.listMistakes();
+  assert.deepEqual([m.vezes, m.tipo, store.listMistakes().length], [2, 'verbo', 1]);
+  assert.deepEqual(store.tutorState().erros, ['io gostare → mi piace']);
+  for (let i = 0; i < 3; i++) store.answerMistake(m.id, true);
+  assert.equal(store.listMistakes()[0].dominado, 1);
+  assert.deepEqual(store.tutorState().erros, []);
+  store.addMistake(erro);
+  assert.equal(store.listMistakes()[0].dominado, 0);
+  assert.throws(() => store.answerMistake(999, true), { status: 404 });
+});
+
+test('missão: marca cada objetivo uma vez e ignora números inválidos', () => {
+  const l = store.startLesson(null, 'bar');
+  assert.deepEqual(store.completeObjectives(l.id, [1, 1, 99, NaN, 0]), ['Cumprimentar e pedir uma bebida']);
+  assert.deepEqual(store.completeObjectives(l.id, [1]), []);
+  assert.deepEqual(store.tutorState().missao.objetivos.map((o) => o.feito), [true, false, false]);
+  store.endLesson();
+  assert.equal(store.missionOf(store.startLesson(null, 'inventada')), null);
+});
+
+test('meta diária: não pede mais cartões do que existem e valida valores', () => {
+  store.setDailyGoals({ novas: 3, cartoes: 100 });
+  store.setDailyGoals({ novas: -1, cartoes: 'x' });
+  assert.deepEqual(store.dailyGoals(), { novas: 3, cartoes: 100 });
+  const { dia, due } = store.stats();
+  assert.equal(dia.cartoes.meta, dia.cartoes.feito + due);
+});

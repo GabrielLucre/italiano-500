@@ -2,7 +2,7 @@
 import { $, $$, esc, links, toast } from './util.js';
 import { speak, speakable } from './voz.js';
 
-const TEXTO = '.bubble, .fc-face, .words .ex, .words .it, #modalBody p';
+const TEXTO = '.bubble, .fc-face, .words .ex, .words .it, #modalBody p, .historia .it, .erros .ex';
 const MAX_CARTAO = 3; // palavras: acima disso é frase, não vira flashcard
 
 const limpar = (t) => t.replace(/\s+/g, ' ').trim().replace(/^[^\p{L}\d]+/u, '').replace(/[\s"“”«»(\[*]+$/u, '');

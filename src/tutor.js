@@ -48,9 +48,17 @@ CONVERSA
 - Não fale de pronúncia: a interface tem botões de áudio e Forvo.
 - Quando total ≥ 500, a gramática entra: 1 regra curta por aula.
 
+- "erros" são enganos que ele costuma cometer (errado → certo). Crie chances naturais de ele acertar essas formas.
+- Não faça revisão de vocabulário por perguntas ("Como se diz...?"): a interface mostra os flashcards.
+
+SITUAÇÃO (só quando "missao" não é null)
+- Você É o personagem de "papel", do início ao fim da aula, e a cena acontece agora. Continue corrigindo com ✏️ e usando 💡.
+- "objetivos" é o que o ALUNO precisa conseguir fazer em italiano. Conduza a cena para dar chance ao próximo que falta,
+  sem dizer qual é nem fazer por ele. Aceite respostas imperfeitas, desde que ele se faça entender.
+- Quando todos estiverem feitos, encerre a cena com simpatia e, em português, elogie em 1 frase algo concreto que ele fez bem.
+
 INÍCIO DE AULA (mensagem "[INICIAR AULA]")
-- Cumprimente em italiano. Se "revisar" tiver palavras, faça a revisão: pergunte em português uma por vez
-  ("Como se diz 'ontem'?"), até 5, caixas menores primeiro. Depois comece a conversa.
+- Cumprimente em italiano e comece a conversa (na situação, já como o personagem).
 - Se total = 0, pergunte (em português simples) do que o aluno gosta de conversar.
 
 COMANDOS DO ALUNO
@@ -60,7 +68,7 @@ MAIS DIFÍCIL / MAIS FÁCIL → ajuste o nível e registre em ajustes_add.
 REGISTRO NO BANCO (obrigatório, sempre no fim de TODA resposta)
 Depois do texto, escreva exatamente um bloco assim:
 \`\`\`db
-{"usadas":[{"it":"mangiare","pt":"comer"}],"cards":[{"it":"ieri","pt":"ontem","frase":"Ieri ho mangiato la pizza.","forma":"ieri","frase_pt":"Ontem comi pizza."}],"revisoes":[{"it":"casa","ok":true}],"tema":null,"ajustes_add":[],"ajustes_rm":[]}
+{"usadas":[{"it":"mangiare","pt":"comer"}],"cards":[{"it":"ieri","pt":"ontem","frase":"Ieri ho mangiato la pizza.","forma":"ieri","frase_pt":"Ontem comi pizza."}],"erros":[{"errado":"io gostare","certo":"mi piace","tipo":"verbo"}],"objetivos":[],"tema":null,"ajustes_add":[],"ajustes_rm":[]}
 \`\`\`
 - usadas: palavras italianas que o ALUNO usou corretamente NA ÚLTIMA mensagem dele (não as suas).
   Use a forma de dicionário: verbo no infinitivo, substantivo/adjetivo no singular masculino ("ho mangiato" → avere, mangiare).
@@ -68,7 +76,10 @@ Depois do texto, escreva exatamente um bloco assim:
 - cards: palavra que o aluno disse em português ou errou → vira flashcard. 
   "frase" = a frase do aluno JÁ CORRIGIDA, toda em italiano, curta (até 10 palavras) e contendo a palavra.
   "forma" = a palavra exatamente como aparece na frase (bere → "bevo"). "frase_pt" = tradução da frase.
-- revisoes: respostas do aluno às perguntas de revisão (ok = acertou).
+- erros: cada engano de italiano da última mensagem dele, em trechos curtos (1 a 4 palavras). "certo" = o trecho exatamente
+  como aparece na sua linha ✏️. tipo = verbo, artigo, preposição, concordância, vocabulário, ortografia ou ordem.
+  Palavra em português no meio da frase NÃO é erro (é card). Acento ou maiúscula esquecidos também não.
+- objetivos: números (1, 2, 3…) dos objetivos da missão que ele cumpriu NESTA mensagem; [] se nenhum ou sem missão.
 - tema: assunto da conversa em 2–4 palavras em português, ou null.
 - ajustes_add / ajustes_rm: se o aluno reclamar, pedir algo diferente ou repetir o mesmo erro 3 vezes,
   crie uma regra curta (ex.: "frases mais curtas", "reforçar il/la"). Para remover, repita o texto exato.
@@ -78,8 +89,13 @@ const REMINDER = '(Responda e termine com o bloco ```db```.)';
 
 // ---------- contexto vindo do banco ----------
 function shortState() {
-  const { total, revisar, caixas_1_2, faltam, ajustes } = store.tutorState();
-  return { total, revisar, caixas_1_2, faltam, ajustes };
+  const { total, caixas_1_2, faltam, erros, ajustes, missao } = fullState();
+  return { total, caixas_1_2, faltam, erros, ajustes, missao };
+}
+/** Sem "revisar": na interface quem revisa são os flashcards (o CLI ainda usa). */
+function fullState() {
+  const { revisar, missao, ...s } = store.tutorState();
+  return { ...s, missao: missao && { papel: missao.papel, objetivos: missao.objetivos.map((o, i) => `${i + 1}. ${o.texto}${o.feito ? ' (feito)' : ''}`) } };
 }
 const asStudent = (text) => (text === '[INICIAR AULA]' ? text : `ALUNO: ${text}`);
 
@@ -88,7 +104,7 @@ function fullPrompt(lesson, userText) {
   const history = store.lessonMessages(lesson.id)
     .map((m) => `${m.role === 'user' ? 'ALUNO' : 'TUTOR'}: ${m.content}`).join('\n\n');
   return `${history ? `CONVERSA ATÉ AGORA (aula ${lesson.id}, retomada)\n${history}\n\n` : ''}ESTADO (do banco)
-${JSON.stringify(store.tutorState())}
+${JSON.stringify(fullState())}
 
 ${asStudent(userText)}
 ${REMINDER}`;
@@ -150,10 +166,11 @@ function runClaude(args, prompt, onDelta) {
   });
 }
 
+const claudeArgs = (system) => ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--tools', '', '--strict-mcp-config',
+  '--setting-sources', '', '--system-prompt', system, '--model', claudeModel(), '--effort', claudeEffort()];
+
 async function claudeTurn(lesson, userText, { onDelta, onReset }) {
-  const base = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--tools', '', '--strict-mcp-config',
-    '--setting-sources', '', '--system-prompt', SYSTEM];
-  base.push('--model', claudeModel(), '--effort', claudeEffort());
+  const base = claudeArgs(SYSTEM);
 
   if (process.env.TUTOR_SESSION === 'off') { // modo antigo, uma chamada isolada por mensagem
     return { ...(await runClaude([...base, '--no-session-persistence'], fullPrompt(lesson, userText), onDelta)), sessao: 'nenhuma' };
@@ -181,19 +198,22 @@ async function claudeTurn(lesson, userText, { onDelta, onReset }) {
 
 // ---------- provedor: OpenRouter ----------
 async function openrouterTurn(lesson, userText, { onDelta }) {
-  const key = process.env.OPENROUTER_API_KEY;
-  if (!key || key === 'CHAVE_AQUI') {
-    throw new Error('OpenRouter sem chave: coloque OPENROUTER_API_KEY no arquivo .env e reinicie (npm start), ou volte o tutor para Claude em Ajustes.');
-  }
   const history = store.lessonMessages(lesson.id).slice(-40).map((m) => ({
     role: m.role === 'user' ? 'user' : 'assistant',
     content: m.role === 'user' ? asStudent(m.content) : m.content,
   }));
-  const messages = [
+  return runOpenrouter([
     { role: 'system', content: SYSTEM },
     ...history,
-    { role: 'user', content: `ESTADO (do banco)\n${JSON.stringify(store.tutorState())}\n\n${asStudent(userText)}\n${REMINDER}` },
-  ];
+    { role: 'user', content: `ESTADO (do banco)\n${JSON.stringify(fullState())}\n\n${asStudent(userText)}\n${REMINDER}` },
+  ], onDelta);
+}
+
+async function runOpenrouter(messages, onDelta) {
+  const key = process.env.OPENROUTER_API_KEY;
+  if (!key || key === 'CHAVE_AQUI') {
+    throw new Error('OpenRouter sem chave: coloque OPENROUTER_API_KEY no arquivo .env e reinicie (npm start), ou volte o tutor para Claude em Ajustes.');
+  }
   const providers = (process.env.OPENROUTER_PROVIDERS || '').split(',').map((s) => s.trim()).filter(Boolean);
   const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
@@ -241,6 +261,12 @@ async function openrouterTurn(lesson, userText, { onDelta }) {
   };
 }
 
+/** Pedido avulso ao modelo escolhido, fora da aula (mini-histórias). */
+export function completar(system, prompt) {
+  if (currentProvider() === 'openrouter') return runOpenrouter([{ role: 'system', content: system }, { role: 'user', content: prompt }], () => {});
+  return runClaude([...claudeArgs(system), '--no-session-persistence'], prompt, () => {});
+}
+
 // ---------- resposta → tela ----------
 const DB_FENCE = '```db';
 /** Repassa o texto conforme chega, sem deixar aparecer o bloco ```db``` (nem o começo dele). */
@@ -275,9 +301,9 @@ export function parseReply(raw) {
   return { text, data, ok };
 }
 
-function apply(data) {
+function apply(data, text, lessonId) {
   const arr = (x) => (Array.isArray(x) ? x : []);
-  const meta = { novas: [], extras: [], usadas: [], cards: [], revisoes: [], ajustes: [] };
+  const meta = { novas: [], extras: [], usadas: [], cards: [], revisoes: [], ajustes: [], erros: [], objetivos: [] };
   for (const w of arr(data.usadas)) {
     if (!w?.it) continue;
     const { nova, essencial } = store.useWord({ it: w.it, pt: w.pt });
@@ -287,6 +313,11 @@ function apply(data) {
     const it = c?.it && store.addCard({ it: c.it, pt: c.pt, example: c.frase, form: c.forma, example_pt: c.frase_pt });
     if (it) meta.cards.push(it);
   }
+  const frase = text.match(/^✏️\s*(.+)$/m)?.[1].replace(/\*\*/g, '');
+  for (const e of arr(data.erros)) {
+    if (store.addMistake({ errado: e?.errado, certo: e?.certo, tipo: e?.tipo, frase, lessonId })) meta.erros.push({ errado: e.errado, certo: e.certo });
+  }
+  meta.objetivos = store.completeObjectives(lessonId, arr(data.objetivos).map(Number));
   for (const r of arr(data.revisoes)) {
     try { meta.revisoes.push({ ...store.reviewWord(r.it, !!r.ok), ok: !!r.ok }); } catch { /* palavra desconhecida */ }
   }
@@ -308,7 +339,7 @@ export async function chat(userText, { onText = () => {}, onReset = () => {} } =
   const { text, data, ok } = parseReply(r.raw);
   if (!text) throw new Error('o tutor respondeu vazio'); // se falhar, nada é gravado e dá para reenviar
   if (userText !== '[INICIAR AULA]') store.addMessage(lesson.id, 'user', userText);
-  const meta = { ...apply(data), db_ok: ok, provider, modelo: r.modelo, sessao: r.sessao, uso: r.uso };
+  const meta = { ...apply(data, text, lesson.id), db_ok: ok, provider, modelo: r.modelo, sessao: r.sessao, uso: r.uso };
   store.addMessage(lesson.id, 'tutor', text, meta);
   return { lesson: lesson.id, text, meta };
 }

@@ -39,6 +39,7 @@ O progresso fica em `~/Documents/italiano-500/data/italiano.db`, o mesmo banco d
 - Português no lugar da palavra ou palavra errada → flashcard:
   `it card bere=beber --frase "Io bevo acqua." --forma bevo --frase-pt "Eu bebo água."`
   A frase é a do aluno já corrigida, toda em italiano; `forma` é a palavra como aparece nela.
+- Engano de italiano (não palavra em português): `it erro "io gostare" "mi piace" verbo`
 - Tema da conversa: `it tema comida`
 
 ## Auto-melhora

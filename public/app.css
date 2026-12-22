@@ -324,6 +324,53 @@ a.btn { text-decoration: none; }
 .leg::before { content: ''; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; border: 1px solid var(--ink-3); }
 .leg.ativa::before { background: var(--green); border-color: var(--green); } .leg.cartao::before { background: var(--gold-soft); border-color: var(--gold); }
 
+/* ---------- meta, situações e missão ---------- */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.dia { display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; color: var(--ink-2); }
+.dia:empty { display: none; } .mini-progress .dia { margin-top: 12px; }
+.dia label { display: block; } .dia progress { display: block; width: 100%; height: 6px; margin-top: 3px; accent-color: var(--green); }
+.empty .dia { flex-direction: row; gap: 18px; width: 100%; } .empty .dia label { flex: 1; }
+.empty { max-width: 560px; }
+.situacoes { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.situacoes button { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); cursor: pointer; font-size: 14px; }
+.situacoes button:hover { border-color: var(--ink-3); }
+.situacoes button[aria-pressed=true] { border-color: var(--green); background: var(--green-soft); color: var(--green); font-weight: 600; }
+.missao { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); padding: 10px 14px; margin-bottom: 8px; }
+.missao summary { cursor: pointer; } .missao ul { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13.5px; }
+.missao .feito { color: var(--green); }
+
+/* ---------- bloco de treino e caderno de erros ---------- */
+.bloco { align-self: center; width: min(520px, 100%); padding: 14px 16px; border: 1px dashed var(--gold); border-radius: var(--radius); background: var(--panel); }
+.bloco p { margin: 0 0 8px; } .bloco .verdict { margin: 8px 0 0; } .bloco .verdict:empty { display: none; }
+.bloco-topo { display: flex; gap: 10px; align-items: baseline; margin-bottom: 8px; }
+.bloco-frase { font-family: var(--display); font-size: 21px; line-height: 1.45; }
+.bloco .bloco-fim { margin: 0; text-align: center; color: var(--ink-2); font-size: 14px; }
+.gap.ok { color: var(--green); border-color: var(--green); } .gap.no { color: var(--red); border-color: var(--red); }
+.link { margin-left: auto; border: none; background: none; padding: 4px; color: var(--ink-2); text-decoration: underline; cursor: pointer; font-size: 13px; }
+s { color: var(--red); text-decoration-thickness: 1px; }
+.chip.erro { background: var(--gold-soft); color: var(--ink); } .chip.on { background: var(--ink); color: var(--panel); }
+.erros { list-style: none; margin: 0; padding: 4px 18px; }
+.erros li:not(.empty-small) { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.erros li:last-child { border-bottom: none; } .erros .ex { margin: 2px 0 0; font-style: italic; color: var(--ink-2); font-size: 14px; }
+.erros .dominado { opacity: .6; }
+
+/* ---------- histórias ---------- */
+.hist-form { max-width: 620px; margin-bottom: 16px; }
+.hist-lista { list-style: none; margin: 0; padding: 4px 8px; }
+.hist-lista li:not(.empty-small) { display: flex; align-items: center; border-bottom: 1px solid var(--line); } .hist-lista li:last-child { border-bottom: none; }
+.hist-abrir { flex: 1; min-width: 0; text-align: left; border: none; background: none; padding: 13px 10px; cursor: pointer; border-radius: 8px; }
+.hist-abrir:hover { background: var(--bg); } .hist-abrir b { display: block; font-family: var(--display); font-size: 18px; }
+.icon { border: none; background: none; cursor: pointer; min-width: 36px; min-height: 36px; border-radius: 8px; color: var(--ink-2); flex: none; } .icon:hover { background: var(--line); }
+#histLer { max-width: 720px; display: flex; flex-direction: column; gap: 14px; align-items: stretch; } #histLer:not([hidden]) > .btn { align-self: flex-start; }
+.historia h2 { font-family: var(--display); margin: 0 0 12px; font-size: 26px; }
+.hist-frase { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; } .hist-frase p { margin: 0; }
+.hist-frase .it { font-family: var(--display); font-size: 21px; line-height: 1.5; } .hist-frase .pt { font-size: 14px; }
+mark { background: var(--gold-soft); color: inherit; border-bottom: 2px solid var(--gold); padding: 0 2px; }
+.hist-novas { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; } .hist-novas li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; } .hist-novas .btn { margin-left: auto; padding: 5px 12px; font-size: 13px; }
+#histQuiz fieldset { border: none; margin: 0 0 14px; padding: 0; } #histQuiz legend { font-weight: 600; margin-bottom: 6px; padding: 0; }
+#histQuiz label { display: flex; gap: 9px; align-items: center; min-height: 36px; padding: 4px 10px; border-radius: 8px; cursor: pointer; } #histQuiz label:hover { background: var(--bg); }
+#histQuiz input { accent-color: var(--green); } #histQuiz .ok { background: var(--green-soft); } #histQuiz .no { background: var(--red-soft); }
+
 /* ---------- responsivo ---------- */
 @media (max-width: 1100px) {
   #view-aula.on { grid-template-columns: minmax(0, 1fr); }
@@ -352,6 +399,10 @@ a.btn { text-decoration: none; }
   #btnGpt span { display: none; }
   .msg { max-width: 92%; }
   .hint, .kbd { display: none; }
+  .missao { padding: 8px 12px; } .missao ul { flex-direction: column; }
+  .empty .dia { flex-direction: column; gap: 8px; } .empty { width: 100%; gap: 12px; } .empty > p { display: none; }
+  .situacoes { flex-wrap: nowrap; justify-content: flex-start; width: 100%; overflow-x: auto; padding-bottom: 6px; } .situacoes button { flex: none; }
+  .toolbar .chips { align-items: center; }
   .quick { flex-wrap: nowrap; overflow-x: auto; margin-bottom: 6px; scrollbar-width: none; }
   .quick button { flex: none; }
   .stats { gap: 10px; } .stat b { font-size: 32px; }
@@ -380,6 +431,7 @@ a.btn { text-decoration: none; }
 /* dedo: alvos maiores, e 16px para o iPhone não dar zoom ao focar um campo */
 @media (pointer: coarse) {
   .btn, .icon-btn, .seg button, .quick button, .pop-actions > *, .ficha, .row-actions > *, .msg-tools button { min-height: 44px; min-width: 44px; }
+  .icon, .link, #histQuiz label { min-height: 44px; }
   .pal, .chip:is(button) { min-height: 36px; }
   .row-actions > *, .pop-actions > *, a.btn { display: inline-flex; align-items: center; justify-content: center; }
   .input, #input { font-size: 16px; }

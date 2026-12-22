@@ -7,6 +7,8 @@ import { extname, join, normalize, dirname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as store from './src/db.js';
 import { createAuth, isLocalHost, isLoopback } from './src/auth.js';
+import { criarHistoria } from './src/historias.js';
+import { SITUACOES } from './src/situacoes.js';
 import * as voz from './src/voz.js';
 import { chat, CLAUDE_EFFORTS, CLAUDE_MODELS, claudeEffort, claudeModel, currentProvider, PROVIDERS } from './src/tutor.js';
 
@@ -54,19 +56,21 @@ async function streamTurn(res, text) {
   }
 }
 
+let criando = false; // uma história por vez
 const routes = [
   ['GET', '/api/stats', () => store.stats()],
   ['GET', '/api/state', () => store.tutorState()],
   ['GET', '/api/lesson', () => {
     const l = store.currentLesson();
-    return { lesson: l, messages: l ? store.lessonMessages(l.id) : [], respondendo: running };
+    return { lesson: l, messages: l ? store.lessonMessages(l.id) : [], missao: store.missionOf(l), respondendo: running };
   }],
   ['POST', '/api/lesson/start', (_, b, __, res) => {
     if (running) throw httpError(409, 'o tutor ainda está respondendo');
     const open = store.currentLesson();
     if (open && store.lessonMessages(open.id).length) throw httpError(409, 'já existe uma aula aberta: recarregue a página');
-    if (open) store.setLessonTopic(b.topic); // aberta pelo terminal ou por uma tentativa que falhou
-    else store.startLesson(b.topic);
+    if (open) store.discardEmptyLesson(); // aberta pelo terminal ou por uma tentativa que falhou
+    store.startLesson(b.topic, b.situacao);
+    store.setLessonTopic(b.topic);
     return streamTurn(res, '[INICIAR AULA]');
   }],
   ['POST', '/api/lesson/end', () => {
@@ -95,6 +99,23 @@ const routes = [
   ['GET', '/api/map', () => store.wordMap()],
   ['GET', '/api/review', () => store.reviewDeck()],
   ['POST', '/api/review', (_, b) => store.syncReviews(b.reviews)],
+  ['GET', '/api/situacoes', () => SITUACOES.map(({ id, icone, nome, objetivos }) => ({ id, icone, nome, objetivos }))],
+  ['GET', '/api/mistakes', () => store.listMistakes()],
+  ['POST', /^\/api\/mistakes\/(\d+)$/, ([id], b) => { store.answerMistake(+id, !!b.ok); return { ok: true }; }],
+  ['DELETE', /^\/api\/mistakes\/(\d+)$/, ([id]) => { store.deleteMistake(+id); return { ok: true }; }],
+  ['GET', '/api/stories', () => store.listStories()],
+  ['POST', '/api/stories', async (_, b) => {
+    if (criando) throw httpError(409, 'já há uma história sendo escrita');
+    criando = true;
+    try { return await criarHistoria(String(b.tema ?? '').trim().slice(0, 200)); } finally { criando = false; }
+  }],
+  ['GET', /^\/api\/stories\/(\d+)$/, ([id]) => store.getStory(+id)],
+  ['POST', /^\/api\/stories\/(\d+)$/, ([id], b) => {
+    const { perguntas } = store.getStory(+id);
+    store.answerStory(+id, Math.max(0, Math.min(perguntas.length, Math.trunc(Number(b.acertos)) || 0)));
+    return { ok: true };
+  }],
+  ['DELETE', /^\/api\/stories\/(\d+)$/, ([id]) => { store.deleteStory(+id); return { ok: true }; }],
   ['GET', '/api/voz', () => ({ disponivel: voz.disponivel })],
   ['POST', '/api/voz/preparar', async () => { await voz.preparar(['ouvir']); return { ok: true }; }],
   ['POST', '/api/voz/falar', async (_, b, __, res) => {
@@ -115,6 +136,7 @@ const routes = [
     if (b.provider && PROVIDERS.includes(b.provider)) store.setSetting('provider', b.provider);
     if (CLAUDE_MODELS.includes(b.model)) store.setSetting('claude_model', b.model);
     if (CLAUDE_EFFORTS.includes(b.effort)) store.setSetting('claude_effort', b.effort);
+    if (b.metas) store.setDailyGoals(b.metas);
     return settings();
   }],
   ['POST', '/api/import', (_, b) => store.importSalvar(String(b.text || ''))],
@@ -123,6 +145,7 @@ const routes = [
 function settings() {
   const key = process.env.OPENROUTER_API_KEY;
   return {
+    metas: store.dailyGoals(),
     provider: currentProvider(),
     providers: PROVIDERS,
     openrouter: { configured: !!key && key !== 'CHAVE_AQUI', model: process.env.OPENROUTER_MODEL || null },

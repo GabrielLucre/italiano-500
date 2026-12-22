@@ -34,6 +34,7 @@ const commands = {
     else if (sub === 'rm') store.removeAdjustment(rest.join(' '));
     print(store.listAdjustments());
   },
+  erro: () => { const frase = flag('frase'); const [errado, certo, tipo] = args; print(store.addMistake({ errado, certo, tipo, frase, lessonId: store.currentLesson()?.id }) ? `✎ ${errado} → ${certo}` : 'nada a gravar'); },
   tema: () => { store.setLessonTopic(args.join(' ')); print('ok'); },
   fim: () => print(store.endLesson() ?? 'nenhuma aula aberta'),
   palavras: () => print(store.listWords({ q: args[0] || '' }).map((w) => `${w.it}${w.pt ? ` = ${w.pt}` : ''}${w.box ? ` [c${w.box}]` : ''}`).join('\n')),
@@ -55,6 +56,7 @@ if (!commands[cmd]) {
   faltam [n]                      próximas palavras da lista das 500 que faltam usar
   revisar <palavra> ok|erro       resultado de uma revisão
   ajuste add|rm|ls <texto|id>     ajustes de auto-melhora
+  erro <errado> <certo> [tipo]    grava no caderno de erros
   tema <texto>                    tema da aula atual
   fim                             encerra a aula e mostra o resumo
   palavras [busca]                lista o vocabulário

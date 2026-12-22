@@ -5,6 +5,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PAROLE, entradaDe } from './parole.js';
+import { situacaoDe } from './situacoes.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DB_PATH = process.env.ITALIANO_DB || join(ROOT, 'data', 'italiano.db');
@@ -61,6 +62,28 @@ CREATE TABLE IF NOT EXISTS adjustments (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- caderno de erros: o que o aluno escreveu e o certo
+CREATE TABLE IF NOT EXISTS mistakes (
+  id         INTEGER PRIMARY KEY,
+  errado     TEXT NOT NULL COLLATE NOCASE,
+  certo      TEXT NOT NULL COLLATE NOCASE,
+  tipo       TEXT,
+  frase      TEXT,                            -- frase inteira já corrigida
+  vezes      INTEGER NOT NULL DEFAULT 1,
+  acertos    INTEGER NOT NULL DEFAULT 0,      -- acertos seguidos no treino; 3 = dominado
+  lesson_id  INTEGER REFERENCES lessons(id) ON DELETE SET NULL,
+  last_at    TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (errado, certo)
+);
+
+CREATE TABLE IF NOT EXISTS stories (
+  id         INTEGER PRIMARY KEY,
+  titulo     TEXT NOT NULL,
+  conteudo   TEXT NOT NULL,                   -- JSON: frases, novas, perguntas
+  acertos    INTEGER,                         -- NULL = ainda não respondeu às perguntas
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE INDEX IF NOT EXISTS events_at ON events(at);
 CREATE INDEX IF NOT EXISTS messages_lesson ON messages(lesson_id);
 
@@ -73,6 +96,7 @@ CREATE TABLE IF NOT EXISTS settings (
 // migrações simples para bancos criados por versões anteriores
 const cols = (t) => db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
 if (!cols('lessons').includes('session_id')) db.exec('ALTER TABLE lessons ADD COLUMN session_id TEXT');
+for (const col of ['situacao', 'objetivos']) if (!cols('lessons').includes(col)) db.exec(`ALTER TABLE lessons ADD COLUMN ${col} TEXT`);
 for (const [col, tipo] of [
   ['freq', 'INTEGER'],     // posição na lista das 500 (NULL = palavra extra, não conta na meta)
   ['form', 'TEXT'],        // forma em que a palavra aparece no exemplo ("bevo" para bere)
@@ -118,10 +142,10 @@ export function currentLesson() {
   return one('SELECT * FROM lessons WHERE ended_at IS NULL ORDER BY id DESC LIMIT 1') ?? null;
 }
 
-export function startLesson(topic = null) {
+export function startLesson(topic = null, situacao = null) {
   const open = currentLesson();
   if (open) return open;
-  const { lastInsertRowid } = run('INSERT INTO lessons (topic) VALUES (?)', clean(topic) || null);
+  const { lastInsertRowid } = run('INSERT INTO lessons (topic, situacao) VALUES (?, ?)', clean(topic) || null, situacaoDe(situacao)?.id ?? null);
   return one('SELECT * FROM lessons WHERE id = ?', lastInsertRowid);
 }
 
@@ -148,7 +172,25 @@ export function lessonSummary(id) {
   const cards = all(`SELECT DISTINCT w.it, w.pt FROM events e JOIN words w ON w.id = e.word_id
                      WHERE e.lesson_id = ? AND e.kind = 'card'`, id);
   const msgs = one("SELECT COUNT(*) n FROM messages WHERE lesson_id = ? AND role = 'user'", id).n;
-  return { ...l, novas, cards, mensagens: msgs };
+  const erros = all('SELECT errado, certo FROM mistakes WHERE lesson_id = ? ORDER BY last_at', id);
+  return { ...l, novas, cards, erros, missao: missionOf(l), mensagens: msgs };
+}
+
+/** Situação da aula com os objetivos já cumpridos, ou null em conversa livre. */
+export function missionOf(lesson) {
+  const s = situacaoDe(lesson?.situacao);
+  if (!s) return null;
+  const feitos = JSON.parse(lesson.objetivos || '[]');
+  return { ...s, objetivos: s.objetivos.map((texto, i) => ({ texto, feito: feitos.includes(i + 1) })) };
+}
+/** Marca objetivos (1, 2, 3…) da aula. Devolve os textos dos que são novos. */
+export function completeObjectives(lessonId, numeros) {
+  const l = one('SELECT * FROM lessons WHERE id = ?', lessonId);
+  const m = missionOf(l);
+  if (!m) return [];
+  const novos = [...new Set(numeros)].filter((n) => Number.isInteger(n) && m.objetivos[n - 1] && !m.objetivos[n - 1].feito);
+  if (novos.length) run('UPDATE lessons SET objetivos = ? WHERE id = ?', JSON.stringify([...JSON.parse(l.objetivos || '[]'), ...novos]), lessonId);
+  return novos.map((n) => m.objetivos[n - 1].texto);
 }
 
 export function listLessons() {
@@ -336,6 +378,50 @@ export function removeAdjustment(idOrText) {
   else run('DELETE FROM adjustments WHERE text = ?', clean(idOrText));
 }
 
+// ---------- caderno de erros ----------
+const DOMINADO = 3;
+const semPontuacao = (s) => clean(s).toLowerCase().replace(/[’‘`]/g, "'").replace(/[^\p{L}' ]/gu, '').replace(/\s+/g, ' ').trim();
+export function addMistake({ errado, certo, tipo, frase, lessonId = null }) {
+  const e = clean(errado).slice(0, 200);
+  const c = clean(certo).slice(0, 200);
+  if (!e || !c || semPontuacao(e) === semPontuacao(c)) return false; // só maiúscula ou pontuação não é erro
+  run(`INSERT INTO mistakes (errado, certo, tipo, frase, lesson_id) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(errado, certo) DO UPDATE SET vezes = vezes + 1, acertos = 0, last_at = datetime('now'),
+         tipo = COALESCE(excluded.tipo, tipo), frase = COALESCE(excluded.frase, frase), lesson_id = excluded.lesson_id`,
+    e, c, clean(tipo).toLowerCase() || null, clean(frase) || null, lessonId);
+  return true;
+}
+export const listMistakes = () => all(`SELECT *, acertos >= ${DOMINADO} AS dominado FROM mistakes ORDER BY dominado, vezes DESC, last_at DESC`);
+export function answerMistake(id, ok) {
+  const r = run('UPDATE mistakes SET acertos = CASE WHEN ? THEN acertos + 1 ELSE 0 END WHERE id = ?', ok ? 1 : 0, id);
+  if (!r.changes) throw fail(404, 'erro não encontrado');
+}
+export const deleteMistake = (id) => run('DELETE FROM mistakes WHERE id = ?', id);
+
+// ---------- mini-histórias ----------
+export const listStories = () => all('SELECT id, titulo, acertos, created_at FROM stories ORDER BY id DESC');
+export function getStory(id) {
+  const h = one('SELECT * FROM stories WHERE id = ?', id);
+  if (!h) throw fail(404, 'história não encontrada');
+  const { conteudo, ...resto } = h;
+  return { ...resto, ...JSON.parse(conteudo) };
+}
+export function addStory({ titulo, ...conteudo }) {
+  return getStory(run('INSERT INTO stories (titulo, conteudo) VALUES (?, ?)', titulo, JSON.stringify(conteudo)).lastInsertRowid);
+}
+export const answerStory = (id, acertos) => run('UPDATE stories SET acertos = ? WHERE id = ?', acertos, id);
+export const deleteStory = (id) => run('DELETE FROM stories WHERE id = ?', id);
+
+// ---------- meta diária ----------
+const META_PADRAO = { novas: 5, cartoes: 10 };
+export const dailyGoals = () => Object.fromEntries(Object.entries(META_PADRAO).map(([k, v]) => [k, Number(getSetting(`meta_${k}`, v))]));
+export function setDailyGoals(metas) {
+  for (const k of Object.keys(META_PADRAO)) {
+    const n = Number(metas?.[k]);
+    if (metas?.[k] !== undefined && Number.isInteger(n) && n >= 0 && n <= 100) setSetting(`meta_${k}`, n);
+  }
+}
+
 // ---------- mensagens ----------
 export function addMessage(lessonId, role, content, meta = null) {
   run('INSERT INTO messages (lesson_id, role, content, meta) VALUES (?, ?, ?, ?)',
@@ -351,6 +437,10 @@ export function stats() {
   const extras = one('SELECT COUNT(*) n FROM words WHERE counted = 1 AND freq IS NULL').n;
   const today = one(`SELECT COUNT(*) n FROM (SELECT MIN(counted_at) AS at FROM words WHERE counted = 1 AND freq IS NOT NULL GROUP BY freq)
                      WHERE date(at, 'localtime') = date('now', 'localtime')`).n;
+  const revistos = one(`SELECT COUNT(DISTINCT word_id) n FROM events WHERE kind IN ('review_ok', 'review_fail')
+                        AND date(at, 'localtime') = date('now', 'localtime')`).n;
+  const due = dueCards(9999).length;
+  const metas = dailyGoals();
   const boxes = Object.fromEntries([1, 2, 3, 4, 5].map((b) => [b, one('SELECT COUNT(*) n FROM words WHERE box = ?', b).n]));
   const perDay = all(`SELECT date(at, 'localtime') AS day,
         SUM(kind = 'new') AS novas, SUM(kind = 'use') AS usos,
@@ -363,7 +453,9 @@ export function stats() {
   while (days.has(localDay(d))) { streak++; d.setDate(d.getDate() - 1); }
   return {
     total, extras, goal: GOAL, today, streak, boxes,
-    due: dueCards(9999).length,
+    due,
+    // a meta de cartões não passa do que há para revisar
+    dia: { novas: { feito: today, meta: metas.novas }, cartoes: { feito: revistos, meta: Math.min(metas.cartoes, revistos + due) } },
     lessons: one('SELECT COUNT(*) n FROM lessons').n,
     current: currentLesson(),
     perDay,
@@ -383,6 +475,8 @@ export function tutorState() {
     ajustes: listAdjustments().map((a) => a.text),
     revisar: dueCards(8).map((w) => ({ it: w.it, pt: w.pt, caixa: w.box })),
     caixas_1_2: all('SELECT it FROM words WHERE box IN (1, 2) ORDER BY last_review_at DESC LIMIT 20').map((r) => r.it),
+    missao: missionOf(s.current),
+    erros: listMistakes().filter((m) => !m.dominado).slice(0, 6).map((m) => `${m.errado} → ${m.certo}`),
     faltam: faltam.map((e) => `${e.it} (${e.pt})`),
     conhecidas: all('SELECT it FROM words WHERE counted = 1 ORDER BY last_used_at DESC LIMIT 600').map((r) => r.it),
   };

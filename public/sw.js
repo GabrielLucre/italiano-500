@@ -1,6 +1,6 @@
 // Deixa a interface abrir sem rede. Os dados offline (cartões e respostas) ficam em offline.js.
-const CACHE = 'italiano500-v3';
-const SHELL = ['/', '/app.css', '/app.js', '/util.js', '/voz.js', '/selecao.js', '/exercicios.js', '/offline.js', '/treino.js', '/mapa.js',
+const CACHE = 'italiano500-v4';
+const SHELL = ['/', '/app.css', '/app.js', '/util.js', '/voz.js', '/selecao.js', '/exercicios.js', '/offline.js', '/treino.js', '/mapa.js', '/bloco.js', '/erros.js', '/historias.js',
   '/manifest.webmanifest', '/icons/icon-192.png'];
 const FONTS = ['https://fonts.googleapis.com', 'https://fonts.gstatic.com'];
 

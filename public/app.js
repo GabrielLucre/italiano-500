@@ -5,6 +5,9 @@ import { falando, listen, onVoices, shutUp, speak, speakable, unlockVoice, voice
 import { baixarCartoes, cartoesDeHoje } from './offline.js';
 import { loadFlashcards } from './treino.js';
 import { loadMapa } from './mapa.js';
+import { criarBloco, itemDoCartao } from './bloco.js';
+import { loadErros } from './erros.js';
+import { loadHistorias } from './historias.js';
 
 // ---------- roteiro para o ChatGPT voz ----------
 async function openGptVoice(focus) {
@@ -17,7 +20,9 @@ Regras: fale devagar, frases curtas, quase só palavras muito frequentes. ${rece
 ${s.faltam.length ? `Tente me fazer usar estas, que ainda não uso: ${s.faltam.slice(0, 8).join(', ')}.` : ''}
 ${s.caixas_1_2.length ? `Quero praticar especialmente: ${s.caixas_1_2.join(', ')}.` : ''}
 Quando eu pronunciar algo errado, me diga em português como soa e peça para eu repetir. Termine cada fala com uma pergunta.
-${s.tema ? `Tema: ${s.tema}. ` : ''}Comece me perguntando algo simples.`;
+${s.erros.length ? `Costumo errar isto (errado → certo), me ajude a acertar: ${s.erros.join('; ')}.` : ''}
+${s.missao ? `Vamos encenar: você é ${s.missao.papel}. Quero conseguir: ${s.missao.objetivos.map((o) => o.texto.toLowerCase()).join('; ')}. Comece a cena.`
+    : `${s.tema ? `Tema: ${s.tema}. ` : ''}Comece me perguntando algo simples.`}`;
   await navigator.clipboard?.writeText(prompt).catch(() => {});
   window.open(links.gpt(prompt), '_blank');
   toast('Roteiro copiado. No ChatGPT, toque no ícone de voz 🎧');
@@ -83,6 +88,8 @@ function metaChips(meta) {
   for (const w of meta.cards || []) c.push(`<span class="chip card">🗂 ${esc(w)}</span>`);
   for (const r of meta.revisoes || []) c.push(`<span class="chip ${r.ok ? 'ok' : 'card'}">${r.ok ? '✓' : '✗'} ${esc(r.it)} → c${r.box}</span>`);
   for (const a of meta.ajustes || []) c.push(`<span class="chip adj">⚙ ${esc(a)}</span>`);
+  for (const e of meta.erros || []) c.push(`<span class="chip erro"><s>${esc(e.errado)}</s> ${esc(e.certo)}</span>`);
+  for (const o of meta.objetivos || []) c.push(`<span class="chip ok">🎯 ${esc(o)}</span>`);
   if (meta.db_ok === false) c.push('<span class="chip card" title="O modelo não mandou o bloco de registro: nada desta resposta foi gravado no banco. Reenvie ou use os botões + card.">⚠ não gravou no banco</span>');
   if (meta.total != null) c.push(`<span class="chip" title="${esc(usageTitle(meta))}">📊 ${meta.total}/500</span>`);
   return c.join('');
@@ -107,6 +114,7 @@ function lessonUsage(messages) {
 function messageEl(m) {
   const el = document.createElement('div');
   el.className = `msg ${m.role}`;
+  el.meta = m.meta;
   if (m.role === 'user') {
     el.innerHTML = `<div class="bubble">${esc(m.content)}</div>`;
   } else {
@@ -139,14 +147,62 @@ const wordChips = (words, cls, empty) => (words.length
   ? words.map((w) => `<button class="chip ${cls}" data-w="${esc(w)}">${esc(w)}</button>`).join('')
   : `<span class="muted small">${empty}</span>`);
 
+// ---------- situações e missão ----------
+let situacao = '';
+async function renderSituacoes() {
+  const lista = [{ id: '', icone: '💬', nome: 'Conversa livre' }, ...await api('/api/situacoes')];
+  $('#situacoes').innerHTML = lista.map((s) => `<button type="button" data-s="${s.id}" aria-pressed="${s.id === situacao}"><span aria-hidden="true">${s.icone}</span>${esc(s.nome)}</button>`).join('');
+}
+$('#situacoes').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-s]'); if (!b) return;
+  situacao = b.dataset.s;
+  $$('#situacoes button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  $('#topicInput').hidden = !!situacao;
+});
+function renderMissao(m) {
+  const el = $('#missao');
+  el.hidden = !m;
+  if (!m) return;
+  const n = m.objetivos.filter((o) => o.feito).length;
+  el.innerHTML = `<summary>${m.icone} <b>${esc(m.nome)}</b> <span class="muted small">${n} de ${m.objetivos.length}</span></summary>
+    <ul>${m.objetivos.map((o) => `<li class="${o.feito ? 'feito' : ''}"><span aria-hidden="true">${o.feito ? '✓' : '○'}</span> ${esc(o.texto)}${o.feito ? '<span class="sr">(feito)</span>' : ''}</li>`).join('')}</ul>`;
+}
+
+// ---------- flashcards na conversa ----------
+const cartoesNaAula = () => localStorage.cartoesNaAula !== 'nao';
+const jaMostrados = new Set();
+/** Antes da aula: até 5 cartões vencidos. Resolve quando o aluno termina ou pula. */
+async function aquecimento() {
+  if (!cartoesNaAula()) return;
+  await baixarCartoes().catch(() => {});
+  const itens = cartoesDeHoje().map(itemDoCartao).filter(Boolean).slice(0, 5);
+  if (!itens.length) return;
+  await new Promise((fim) => { chatEl.append(criarBloco(itens, { titulo: 'Aquecimento', pular: 'Ir para a conversa', aoFim: fim })); });
+  refreshStats();
+}
+/** A cada 4 mensagens, um cartão entre as falas: de preferência algo errado antes nesta aula, nunca o que acabou de errar. */
+async function cartaoNaConversa(agora) {
+  if (!cartoesNaAula() || $$('.msg.user', chatEl).length % 4) return;
+  await baixarCartoes().catch(() => {});
+  if (busy || !$('#view-aula').classList.contains('on')) return;
+  const daAula = new Set($$('.msg.tutor', chatEl).flatMap((m) => m.meta?.cards || []));
+  const card = cartoesDeHoje().filter((c) => !agora.includes(c.it) && !jaMostrados.has(c.id) && itemDoCartao(c))
+    .sort((a, b) => daAula.has(b.it) - daAula.has(a.it))[0];
+  if (!card) return;
+  jaMostrados.add(card.id);
+  chatEl.append(criarBloco([itemDoCartao(card)], { titulo: 'Cartão rápido', aoFim: () => refreshStats() }));
+  scrollChat();
+}
+
 let pollT;
 async function loadLesson() {
   if (busy) return; // há uma resposta chegando nesta página: redesenhar apagaria o texto ao vivo
   clearTimeout(pollT);
-  const { lesson: open, messages, respondendo } = await api('/api/lesson');
+  const { lesson: open, messages, respondendo, missao } = await api('/api/lesson');
   if (busy) return;
   const lesson = messages.length || respondendo ? open : null; // aberta sem nenhuma resposta = ainda não começou
   showLesson(lesson);
+  renderMissao(lesson && missao);
   messages.forEach((m) => chatEl.append(messageEl(m)));
   if (respondendo) { // a página foi recarregada (ou é outro aparelho) no meio de uma resposta
     if (respondendo.texto !== '[INICIAR AULA]') chatEl.append(messageEl({ role: 'user', content: respondendo.texto }));
@@ -154,10 +210,10 @@ async function loadLesson() {
     pollT = setTimeout(() => location.hash.slice(1) in { '': 1, aula: 1 } && loadLesson().catch(() => {}), 1500);
   }
   renderSide(messages);
-  scrollChat();
+  if (lesson) scrollChat(); else chatEl.scrollTop = 0;
 }
 function showLesson(lesson) {
-  $$('.msg, .err', chatEl).forEach((n) => n.remove());
+  $$('.msg, .err, .bloco', chatEl).forEach((n) => n.remove());
   $('#chatEmpty').hidden = !!lesson;
   $('#composer').hidden = !lesson;
   $('#btnEnd').hidden = !lesson;
@@ -174,6 +230,7 @@ async function renderSide(messages) {
     const [, it, pt] = f.match(/^(.+?) \((.+)\)$/);
     return `<button class="chip" data-w="${esc(it)}" title="${esc(pt)}">${esc(it)}</button>`;
   }).join('') || '<span class="muted small">Você já usou todas!</span>';
+  $('#lessonErros').innerHTML = s.erros.length ? s.erros.map((e) => `<li>${esc(e)}</li>`).join('') : '<li class="muted">Nenhum ainda.</li>';
   $('#lessonAdj').innerHTML = s.ajustes.length ? s.ajustes.map((a) => `<li>${esc(a)}</li>`).join('') : '<li class="muted">Nenhum.</li>';
 }
 $('.lesson-side').addEventListener('click', (e) => { const w = e.target.closest('[data-w]')?.dataset.w; if (w) speak(w); });
@@ -213,8 +270,10 @@ async function tutorTurn(path, body) {
     chatEl.append(messageEl({ role: 'tutor', content: r.text, meta: r.meta }));
     if (r.meta?.novas?.length) celebrate(r.meta.novas.length);
     if (localStorage.autoSpeak && voice.pronta) speak(speakable(r.text));
-    api('/api/lesson').then(({ messages }) => renderSide(messages)).catch(() => {});
+    if (r.meta?.objetivos?.length) toast(`🎯 ${r.meta.objetivos.join(' · ')}`);
+    api('/api/lesson').then(({ messages, missao }) => { renderSide(messages); renderMissao(missao); }).catch(() => {});
     refreshStats();
+    return r;
   } finally {
     typing(false);
     live?.remove();
@@ -229,11 +288,13 @@ async function send(text) {
   if (busy || !text.trim()) return;
   rec?.abort();
   $('.err', chatEl)?.remove();
+  $$('.bloco', chatEl).forEach((b) => { if ($('input:enabled', b)) b.remove(); }); // cartão ignorado não conta como erro
   const mine = messageEl({ role: 'user', content: text });
   chatEl.append(mine);
   $('#input').value = ''; autosize();
   try {
-    await tutorTurn('/api/chat', { text });
+    const r = await tutorTurn('/api/chat', { text });
+    cartaoNaConversa(r.meta?.cards || []).catch(() => {});
   } catch (e) {
     if (e instanceof OfflineError) { // o computador pode ter terminado e gravado mesmo assim
       const ok = await loadLesson().then(() => true, () => false);
@@ -257,8 +318,12 @@ $('#btnStart').onclick = async () => {
   if (busy) return;
   const topic = $('#topicInput').value.trim();
   showLesson({ topic });
+  $('#composer').hidden = $('#btnEnd').hidden = true;
+  jaMostrados.clear();
   try {
-    await tutorTurn('/api/lesson/start', { topic });
+    await aquecimento();
+    $('#composer').hidden = $('#btnEnd').hidden = false;
+    await tutorTurn('/api/lesson/start', { topic: situacao ? '' : topic, situacao });
     $('#topicInput').value = '';
   } catch (e) { toast(e.message); }
   loadLesson().catch(() => showLesson(null));
@@ -267,7 +332,7 @@ $('#btnEnd').onclick = async () => {
   try {
     const s = await api('/api/lesson/end', { method: 'POST', body: {} });
     shutUp();
-    if (s) showLessonModal(s.id);
+    if (s) showLessonModal(s.id, true);
     loadLesson(); refreshStats();
   } catch (e) { toast(e.message); }
 };
@@ -303,6 +368,7 @@ $('#btnMic').onclick = () => {
 };
 
 // ---------- PAINEL ----------
+let metaCompleta = null; // null = primeira leitura: não comemora de novo ao recarregar
 async function refreshStats() {
   const s = await api('/api/stats').catch(() => null);
   if (!s) { // sem rede, ao menos o número de cartões do aparelho
@@ -317,6 +383,16 @@ async function refreshStats() {
   $('#miniStreak').textContent = `🔥 ${s.streak} ${s.streak === 1 ? 'dia' : 'dias'}`;
   $('#dueBadge').hidden = !s.due;
   $('#dueBadge').textContent = s.due;
+  const linhas = [['novas', 'palavras novas'], ['cartoes', 'cartões']].filter(([k]) => s.dia[k].meta > 0);
+  $$('[data-dia]').forEach((el) => {
+    el.innerHTML = linhas.map(([k, nome]) => {
+      const { feito, meta } = s.dia[k];
+      return `<label>${feito >= meta ? '✓' : ''} ${Math.min(feito, meta)} de ${meta} ${nome}<progress max="${meta}" value="${Math.min(feito, meta)}"></progress></label>`;
+    }).join('');
+  });
+  const completa = linhas.length > 0 && linhas.every(([k]) => s.dia[k].feito >= s.dia[k].meta);
+  if (completa && metaCompleta === false) toast('🎉 Meta de hoje completa!');
+  metaCompleta = completa;
   return s;
 }
 
@@ -366,16 +442,24 @@ async function loadDashboard() {
 $('#lessonList').addEventListener('click', (e) => { const id = e.target.closest('[data-id]')?.dataset.id; if (id) showLessonModal(id); });
 $('[data-go=flashcards]').onclick = () => (location.hash = 'flashcards');
 
-async function showLessonModal(id) {
+async function showLessonModal(id, treinar = false) {
   const l = await api(`/api/lessons/${id}`);
+  if (treinar) await baixarCartoes().catch(() => {});
   openModal(`<h2>Aula ${l.id}${l.topic ? ` · ${esc(l.topic)}` : ''}</h2>
     <div class="chips">${l.novas.length ? l.novas.map((w) => `<span class="chip new">${esc(w.it)}${w.pt ? ` · ${esc(w.pt)}` : ''}</span>`).join('') : '<span class="muted">Nenhuma palavra nova.</span>'}</div>
     ${l.cards.length ? `<div class="chips">${l.cards.map((w) => `<span class="chip card">🗂 ${esc(w.it)}</span>`).join('')}</div>` : ''}
+    ${l.missao ? `<p class="small" style="margin:0">${l.missao.icone} ${esc(l.missao.nome)}: ${l.missao.objetivos.filter((o) => o.feito).length} de ${l.missao.objetivos.length} objetivos</p>` : ''}
+    ${l.erros.length ? `<div class="chips">${l.erros.map((e) => `<span class="chip erro"><s>${esc(e.errado)}</s> ${esc(e.certo)}</span>`).join('')}</div>` : ''}
+    <div id="treinoFinal"></div>
     ${(() => { const u = lessonUsage(l.messages); return u.tokens ? `<p class="muted small">Uso do modelo nesta aula: ${u.tokens.toLocaleString('pt-BR')} tokens · ~US$ ${u.usd.toFixed(3)} (valor de tabela; no Claude sai da assinatura)</p>` : ''; })()}
     <div class="modal-chat"></div>
     <div class="row" style="justify-content:flex-end"><button class="btn" data-close>Fechar</button></div>`);
   const box = $('#modalBody .modal-chat');
   l.messages.forEach((m) => box.append(messageEl(m)));
+  if (!treinar || !cartoesNaAula()) return;
+  const daAula = new Set(l.cards.map((c) => c.it));
+  const itens = cartoesDeHoje().filter((c) => daAula.has(c.it)).map(itemDoCartao).filter(Boolean);
+  if (itens.length) $('#treinoFinal').append(criarBloco(itens, { titulo: 'Treine o que você errou', aoFim: () => refreshStats() }));
 }
 
 // ---------- VOCABULÁRIO ----------
@@ -386,10 +470,10 @@ $('#vocabTabs').addEventListener('click', (e) => {
   loadVocabView().catch((err) => toast(err.message));
 });
 function loadVocabView() {
-  const mapa = localStorage.vocabTab === 'mapa';
-  $$('#vocabTabs button').forEach((b) => b.classList.toggle('on', (b.dataset.v === 'mapa') === mapa));
-  $('#vocabMinhas').hidden = mapa; $('#vocabMapa').hidden = !mapa;
-  return Promise.all([loadVocab(), mapa && loadMapa(refreshStats)]);
+  const aba = ['mapa', 'erros'].includes(localStorage.vocabTab) ? localStorage.vocabTab : 'minhas';
+  $$('#vocabTabs button').forEach((b) => b.classList.toggle('on', b.dataset.v === aba));
+  $('#vocabMinhas').hidden = aba !== 'minhas'; $('#vocabMapa').hidden = aba !== 'mapa'; $('#vocabErros').hidden = aba !== 'erros';
+  return Promise.all([loadVocab(), aba === 'mapa' && loadMapa(refreshStats), aba === 'erros' && loadErros()]);
 }
 async function loadVocab() {
   const words = vocab = await api(`/api/words?q=${enc($('#vocabSearch').value)}&filter=${vocabFilter}`);
@@ -462,7 +546,10 @@ async function loadSettings() {
   const adj = await api('/api/adjustments');
   renderAdj(adj);
   renderVoiceSettings();
-  renderProvider(await api('/api/settings'));
+  const s = await api('/api/settings');
+  renderProvider(s);
+  $('#optCartoes').checked = cartoesNaAula();
+  $('#metaNovas').value = s.metas.novas; $('#metaCartoes').value = s.metas.cartoes;
 }
 const NOMES = { haiku: 'Haiku (mais rápido)', sonnet: 'Sonnet', opus: 'Opus', fable: 'Fable',
   low: 'Baixo', medium: 'Médio', high: 'Alto', xhigh: 'Muito alto', max: 'Máximo' };
@@ -486,6 +573,13 @@ $('#providerSeg').addEventListener('click', async (e) => {
 for (const [id, campo] of [['#claudeModel', 'model'], ['#claudeEffort', 'effort']]) {
   $(id).onchange = async (e) => {
     try { renderProvider(await api('/api/settings', { body: { [campo]: e.target.value } })); toast('Salvo: vale na próxima mensagem'); } catch (err) { toast(err.message); }
+  };
+}
+$('#optCartoes').onchange = (e) => { localStorage.cartoesNaAula = e.target.checked ? 'sim' : 'nao'; };
+for (const [id, k] of [['#metaNovas', 'novas'], ['#metaCartoes', 'cartoes']]) {
+  $(id).onchange = async (e) => {
+    if (e.target.value === '' || !e.target.reportValidity()) return;
+    try { await api('/api/settings', { body: { metas: { [k]: Number(e.target.value) } } }); metaCompleta = null; await refreshStats(); toast('Meta salva'); } catch (err) { toast(err.message); }
   };
 }
 function renderAdj(adj) {
@@ -554,7 +648,7 @@ $('#loginForm').onsubmit = async (e) => {
 };
 
 // ---------- roteador ----------
-const views = { aula: loadLesson, painel: loadDashboard, vocabulario: loadVocabView, flashcards: () => loadFlashcards(refreshStats), ajustes: loadSettings };
+const views = { aula: loadLesson, painel: loadDashboard, vocabulario: loadVocabView, flashcards: () => loadFlashcards(refreshStats), historias: loadHistorias, ajustes: loadSettings };
 function route() {
   const v = location.hash.slice(1) in views ? location.hash.slice(1) : 'aula';
   $$('.view').forEach((s) => s.classList.toggle('on', s.id === `view-${v}`));
@@ -567,6 +661,7 @@ function route() {
 }
 addEventListener('hashchange', route);
 route();
+renderSituacoes().catch(() => {});
 
 // guarda os cartões no aparelho e manda o que foi respondido sem rede
 const syncCards = () => baixarCartoes().then(refreshStats, () => {});

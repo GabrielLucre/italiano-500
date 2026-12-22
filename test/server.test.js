@@ -77,6 +77,31 @@ test('modelo e esforço: salvos, validados e passados ao Claude', async () => {
   assert.equal((await turn('oi')).at(-1).meta.modelo, 'sonnet/medium');
 });
 
+test('erros da conversa vão para o caderno com a frase corrigida', async () => {
+  const { meta } = (await turn('Io mangia la pizza')).at(-1);
+  assert.deepEqual(meta.erros, [{ errado: 'io mangia', certo: 'mangio' }]);
+  const [m] = await (await fetch(`${A}/api/mistakes`)).json();
+  assert.equal(m.frase, 'Mangio la pizza.');
+  assert.equal((await post(`${A}/api/mistakes/${m.id}`, { ok: true })).status, 200);
+});
+
+test('situação: a missão acompanha a aula', async () => {
+  await (await post(`${A}/api/lesson/end`, {})).json();
+  await (await post(`${A}/api/lesson/start`, { situacao: 'bar' })).text();
+  assert.deepEqual((await turn('Un cornetto')).at(-1).meta.objetivos, ['Pedir algo para comer']);
+  const { missao } = await (await fetch(`${A}/api/lesson`)).json();
+  assert.deepEqual(missao.objetivos.map((o) => o.feito), [false, true, false]);
+});
+
+test('histórias: cria, descarta partes inválidas e recusa resposta quebrada', async () => {
+  const h = await (await post(`${A}/api/stories`, { tema: 'gato' })).json();
+  assert.deepEqual([h.frases.length, h.novas.length, h.perguntas.length], [4, 1, 1]);
+  await post(`${A}/api/stories/${h.id}`, { acertos: 50 });
+  assert.equal((await (await fetch(`${A}/api/stories`)).json())[0].acertos, 1);
+  assert.match((await (await post(`${A}/api/stories`, { tema: 'QUEBRADA' })).json()).error, /formato inválido/);
+  assert.equal((await fetch(`${A}/api/stories/999`)).status, 404);
+});
+
 test('entradas inválidas', async () => {
   assert.equal((await fetch(`${A}/api/words`, { method: 'POST', body: '{"it":"x"}' })).status, 415); // text/plain, como outro site mandaria
   assert.equal((await post(`${A}/api/words`, { it: ' ' })).status, 400);

@@ -276,6 +276,9 @@ table.words { width: 100%; border-collapse: collapse; }
 .menu-titulo { padding: 6px 10px; font-family: var(--display); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 dialog { border: none; border-radius: 18px; padding: 0; background: var(--panel); color: var(--ink); width: min(640px, 92vw); max-height: 85vh; box-shadow: 0 20px 60px rgba(0,0,0,.3); }
 dialog::backdrop { background: rgba(20, 18, 12, .45); backdrop-filter: blur(3px); }
+/* Rola normalmente, só sem a barra visível. */
+dialog, .modal-chat { scrollbar-width: none; }
+dialog::-webkit-scrollbar, .modal-chat::-webkit-scrollbar { display: none; }
 #modalBody { padding: 24px; display: flex; flex-direction: column; gap: 12px; }
 #modalBody h2 { font-family: var(--display); margin: 0; }
 .modal-chat { display: flex; flex-direction: column; gap: 10px; max-height: 55vh; overflow: auto; }

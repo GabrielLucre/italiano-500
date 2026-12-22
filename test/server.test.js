@@ -68,6 +68,15 @@ test('um turno por vez; encerrar espera', async () => {
   assert.equal((await first).at(-1).tipo, 'fim');
 });
 
+test('modelo e esforço: salvos, validados e passados ao Claude', async () => {
+  const set = async (b) => (await (await post(`${A}/api/settings`, b)).json()).claude;
+  assert.equal((await turn('oi')).at(-1).meta.modelo, 'opus/low'); // padrão
+  await set({ model: 'sonnet', effort: 'medium' });
+  const c = await set({ model: '--perigoso', effort: 'infinito' }); // inválidos são ignorados
+  assert.deepEqual([c.model, c.effort], ['sonnet', 'medium']);
+  assert.equal((await turn('oi')).at(-1).meta.modelo, 'sonnet/medium');
+});
+
 test('entradas inválidas', async () => {
   assert.equal((await fetch(`${A}/api/words`, { method: 'POST', body: '{"it":"x"}' })).status, 415); // text/plain, como outro site mandaria
   assert.equal((await post(`${A}/api/words`, { it: ' ' })).status, 400);

@@ -51,9 +51,20 @@ def falar(p):
     return {"audio": base64.b64encode(buf.getvalue()).decode()}
 
 
+def amplificar(som):
+    """Microfone baixo: sem isto, o detector de fala toma a voz por silêncio."""
+    import numpy as np
+    if not len(som):
+        return som
+    som = som - som.mean()
+    pico = float(np.percentile(np.abs(som), 99.9))  # ignora estalos isolados
+    return np.clip(som * min(0.7 / pico, 300), -1, 1) if pico > 1e-5 else som
+
+
 def ouvir(p):
+    from faster_whisper.audio import decode_audio
     with travas["ouvir"]:
-        partes, _ = whisper().transcribe(io.BytesIO(base64.b64decode(p["audio"])), language="it", beam_size=5,
+        partes, _ = whisper().transcribe(amplificar(decode_audio(io.BytesIO(base64.b64decode(p["audio"])))), language="it", beam_size=5,
                                          vad_filter=True, condition_on_previous_text=False)
         return {"texto": " ".join(s.text.strip() for s in partes).strip()}
 

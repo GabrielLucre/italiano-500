@@ -124,6 +124,7 @@ h3 { margin: 0 0 12px; font-size: 14px; font-weight: 600; }
 .msg.user .bubble { background: var(--ink); color: var(--panel); border-color: var(--ink); border-bottom-right-radius: 5px; }
 .msg.tutor .bubble { border-bottom-left-radius: 5px; }
 .bubble .fix { display: block; padding: 7px 11px; margin-bottom: 8px; border-radius: 9px; background: var(--gold-soft); border-left: 3px solid var(--gold); }
+.bubble .dica { display: block; margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line); color: var(--ink-2); font-size: .93em; }
 .bubble .tr { color: var(--ink-3); font-size: .9em; }
 .bubble strong { color: var(--red); font-weight: 600; }
 .msg-tools { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }

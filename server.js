@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import * as store from './src/db.js';
 import { createAuth, isLocalHost, isLoopback } from './src/auth.js';
 import * as voz from './src/voz.js';
-import { chat, currentProvider, PROVIDERS } from './src/tutor.js';
+import { chat, CLAUDE_EFFORTS, CLAUDE_MODELS, claudeEffort, claudeModel, currentProvider, PROVIDERS } from './src/tutor.js';
 
 const PORT = Number(process.env.PORT || 5050);
 const HOST = process.env.HOST || '127.0.0.1';
@@ -113,6 +113,8 @@ const routes = [
   ['GET', '/api/settings', () => settings()],
   ['POST', '/api/settings', (_, b) => {
     if (b.provider && PROVIDERS.includes(b.provider)) store.setSetting('provider', b.provider);
+    if (CLAUDE_MODELS.includes(b.model)) store.setSetting('claude_model', b.model);
+    if (CLAUDE_EFFORTS.includes(b.effort)) store.setSetting('claude_effort', b.effort);
     return settings();
   }],
   ['POST', '/api/import', (_, b) => store.importSalvar(String(b.text || ''))],
@@ -124,7 +126,7 @@ function settings() {
     provider: currentProvider(),
     providers: PROVIDERS,
     openrouter: { configured: !!key && key !== 'CHAVE_AQUI', model: process.env.OPENROUTER_MODEL || null },
-    claude: { model: process.env.TUTOR_MODEL || 'padrão do Claude Code' },
+    claude: { model: claudeModel(), effort: claudeEffort(), models: CLAUDE_MODELS, efforts: CLAUDE_EFFORTS },
   };
 }
 

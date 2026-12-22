@@ -19,6 +19,12 @@ const SESSIONS_DIR = join(ROOT, 'data', 'sessions'); // cwd das sessões do Clau
 mkdirSync(SESSIONS_DIR, { recursive: true });
 
 export const PROVIDERS = ['claude', 'openrouter'];
+/** Opções do Claude Code. Vale a escolha em Ajustes, depois o .env, depois Opus com esforço baixo:
+ *  para conversa curta, pensar mais só atrasa a resposta. */
+export const CLAUDE_MODELS = ['haiku', 'sonnet', 'opus', 'fable'];
+export const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+export const claudeModel = () => store.getSetting('claude_model') || process.env.TUTOR_MODEL || 'opus';
+export const claudeEffort = () => store.getSetting('claude_effort') || process.env.TUTOR_EFFORT || 'low';
 export const currentProvider = () => store.getSetting('provider', process.env.TUTOR_PROVIDER || 'claude');
 
 const SYSTEM = `Você é um tutor de conversação em italiano pelo método das 500 palavras mais frequentes.
@@ -32,7 +38,8 @@ CONVERSA
 - O aluno pode misturar português quando não souber uma palavra. Isso não é erro.
 - Se o aluno escreveu em italiano, comece com a frase dele corrigida numa linha própria: "✏️ <frase correta>".
   Palavras que vieram do português ou foram corrigidas ficam em **negrito**. Sem explicar gramática.
-- Termine sempre com uma pergunta simples.
+- Termine sempre com uma pergunta simples e completa. Nunca deixe uma frase sua no ar ("Io ho..."): parece que a resposta foi cortada.
+  Para ajudar o aluno a responder, dê o começo numa última linha própria, exatamente assim: "💡 Comece com: Io ho…"
 - Use naturalmente na conversa as palavras de "caixas_1_2".
 - "faltam" são as próximas palavras da lista das 500 que ele ainda não usou, das mais frequentes para as menos.
   Traga 1 ou 2 por resposta, com tradução, e faça a pergunta de um jeito que ele precise usá-las para responder.
@@ -104,12 +111,14 @@ function runClaude(args, prompt, onDelta) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.env.CLAUDE_BIN || 'claude', args, { cwd: SESSIONS_DIR, stdio: ['pipe', 'pipe', 'pipe'] });
     let final;
+    let modelo = null;
     let noise = '';
     let expired = false;
     const timer = setTimeout(() => { expired = true; child.kill(); }, TURN_TIMEOUT);
     const read = lineReader((line) => {
       let ev;
       try { ev = JSON.parse(line); } catch { noise += `${line}\n`; return; }
+      if (ev.type === 'system' && ev.model) modelo = ev.model;
       if (ev.type === 'result') final = ev;
       const d = ev.type === 'stream_event' && ev.event?.type === 'content_block_delta' && ev.event.delta;
       if (d?.type === 'text_delta') onDelta(d.text);
@@ -127,6 +136,7 @@ function runClaude(args, prompt, onDelta) {
       const u = final.usage || {};
       resolve({
         raw: final.result ?? '',
+        modelo,
         uso: {
           entrada: u.input_tokens ?? 0,
           cache_lido: u.cache_read_input_tokens ?? 0,
@@ -143,7 +153,7 @@ function runClaude(args, prompt, onDelta) {
 async function claudeTurn(lesson, userText, { onDelta, onReset }) {
   const base = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--tools', '', '--strict-mcp-config',
     '--setting-sources', '', '--system-prompt', SYSTEM];
-  if (process.env.TUTOR_MODEL) base.push('--model', process.env.TUTOR_MODEL);
+  base.push('--model', claudeModel(), '--effort', claudeEffort());
 
   if (process.env.TUTOR_SESSION === 'off') { // modo antigo, uma chamada isolada por mensagem
     return { ...(await runClaude([...base, '--no-session-persistence'], fullPrompt(lesson, userText), onDelta)), sessao: 'nenhuma' };
@@ -298,7 +308,7 @@ export async function chat(userText, { onText = () => {}, onReset = () => {} } =
   const { text, data, ok } = parseReply(r.raw);
   if (!text) throw new Error('o tutor respondeu vazio'); // se falhar, nada é gravado e dá para reenviar
   if (userText !== '[INICIAR AULA]') store.addMessage(lesson.id, 'user', userText);
-  const meta = { ...apply(data), db_ok: ok, provider, sessao: r.sessao, uso: r.uso };
+  const meta = { ...apply(data), db_ok: ok, provider, modelo: r.modelo, sessao: r.sessao, uso: r.uso };
   store.addMessage(lesson.id, 'tutor', text, meta);
   return { lesson: lesson.id, text, meta };
 }

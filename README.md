@@ -48,7 +48,7 @@ Artigos e preposições contam uma vez só (*la*, *gli* → *il*) e verbos refle
 
 ## Tutor: Claude ou OpenRouter
 
-Para trocar, use **Ajustes → Tutor**. Vale na hora, sem reiniciar.
+Para trocar, use **Ajustes → Tutor**, onde também se escolhem o **modelo** e o **esforço** do Claude (padrão: Opus, esforço baixo). Vale na hora, sem reiniciar.
 
 - **Claude** (padrão): uma sessão do Claude Code por aula. A 1ª mensagem cria a sessão com o estado completo do banco.
   As seguintes usam `--resume` e mandam só a mensagem nova e um estado curto, então o histórico vem do cache.

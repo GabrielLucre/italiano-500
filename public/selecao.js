@@ -23,7 +23,7 @@ function selecionado() {
     if (!el.contains(r.startContainer)) r.setStart(el, 0);
     if (!el.contains(r.endContainer)) r.setEnd(el, el.childNodes.length);
     const copia = r.cloneContents();
-    copia.querySelectorAll('.fix, p, div, .fc-label').forEach((b) => b.append(' ')); // blocos não podem colar um no outro
+    copia.querySelectorAll('.fix, .dica, p, div, .fc-label').forEach((b) => b.append(' ')); // blocos não podem colar um no outro
     copia.querySelectorAll('br').forEach((b) => b.replaceWith(' '));
     partes.push(copia.textContent);
   }

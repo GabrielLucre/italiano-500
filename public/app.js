@@ -67,6 +67,7 @@ ligarSelecao({
 function formatTutor(text) {
   return esc(text)
     .replace(/^✏️\s*(.+)$/m, '<span class="fix">✏️ $1</span>')
+    .replace(/\n*^💡\s*(.+)$/m, '<span class="dica">💡 $1</span>')
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
     .replace(/(?<!\*)\*(?!\*)(.+?)\*/g, '<em>$1</em>')
     .replace(/\(([^)]{1,60})\)/g, '<span class="tr">($1)</span>')
@@ -91,7 +92,7 @@ function usageTitle(meta) {
   const u = meta.uso;
   if (!u) return '';
   const usd = u.usd != null ? ` · ~US$ ${u.usd.toFixed(4)}` : '';
-  return `${meta.provider || ''}${meta.sessao && meta.sessao !== 'nenhuma' ? ` (sessão ${meta.sessao})` : ''} · entrada ${u.entrada} · cache ${u.cache_lido} lido / ${u.cache_gravado} gravado · saída ${u.saida}${usd}`;
+  return `${meta.modelo || meta.provider || ''}${meta.sessao && meta.sessao !== 'nenhuma' ? ` (sessão ${meta.sessao})` : ''} · entrada ${u.entrada} · cache ${u.cache_lido} lido / ${u.cache_gravado} gravado · saída ${u.saida}${usd}`;
 }
 function lessonUsage(messages) {
   const t = { tokens: 0, usd: 0 };
@@ -293,7 +294,12 @@ $('#btnMic').onclick = () => {
   if (rec) return rec.stop();
   const base = $('#input').value ? `${$('#input').value} ` : '';
   rec = listen((t) => { $('#input').value = base + t; autosize(); }, $('#btnMic'));
-  rec?.addEventListener('end', () => { rec = null; });
+  if (!rec) return;
+  const campo = $('#input');
+  const { placeholder } = campo;
+  campo.placeholder = '🎤 Ouvindo… fale em italiano';
+  rec.addEventListener('transcrevendo', () => { campo.placeholder = '✍️ Escrevendo o que você disse…'; });
+  rec.addEventListener('end', () => { rec = null; campo.placeholder = placeholder; });
 };
 
 // ---------- PAINEL ----------
@@ -458,10 +464,17 @@ async function loadSettings() {
   renderVoiceSettings();
   renderProvider(await api('/api/settings'));
 }
+const NOMES = { haiku: 'Haiku (mais rápido)', sonnet: 'Sonnet', opus: 'Opus', fable: 'Fable',
+  low: 'Baixo', medium: 'Médio', high: 'Alto', xhigh: 'Muito alto', max: 'Máximo' };
 function renderProvider(s) {
+  const opcoes = (lista, atual) => [...new Set([...lista, atual])] // o .env pode trazer um nome completo
+    .map((v) => `<option value="${esc(v)}" ${v === atual ? 'selected' : ''}>${esc(NOMES[v] ?? v)}</option>`).join('');
+  $('#claudeOpts').hidden = s.provider !== 'claude';
+  $('#claudeModel').innerHTML = opcoes(s.claude.models, s.claude.model);
+  $('#claudeEffort').innerHTML = opcoes(s.claude.efforts, s.claude.effort);
   $$('#providerSeg button').forEach((b) => b.classList.toggle('on', b.dataset.p === s.provider));
   $('#providerInfo').innerHTML = s.provider === 'claude'
-    ? `Claude Code pela sua assinatura (modelo: ${esc(s.claude.model)}). Uma sessão por aula.`
+    ? 'Claude Code pela sua assinatura, uma sessão por aula. A troca vale já na próxima mensagem. Mais esforço deixa a resposta mais lenta e gasta mais do seu limite.'
     : s.openrouter.configured
       ? `OpenRouter · ${esc(s.openrouter.model)}. Cobrado por token na sua conta do OpenRouter.`
       : '⚠ Falta a chave: troque <code>CHAVE_AQUI</code> por ela em <code>OPENROUTER_API_KEY</code> no arquivo <code>.env</code> e reinicie o <code>npm start</code>.';
@@ -470,6 +483,11 @@ $('#providerSeg').addEventListener('click', async (e) => {
   const p = e.target.closest('[data-p]')?.dataset.p;
   if (p) { renderProvider(await api('/api/settings', { body: { provider: p } })); toast(`Tutor: ${p === 'claude' ? 'Claude' : 'OpenRouter'}`); }
 });
+for (const [id, campo] of [['#claudeModel', 'model'], ['#claudeEffort', 'effort']]) {
+  $(id).onchange = async (e) => {
+    try { renderProvider(await api('/api/settings', { body: { [campo]: e.target.value } })); toast('Salvo: vale na próxima mensagem'); } catch (err) { toast(err.message); }
+  };
+}
 function renderAdj(adj) {
   $('#adjList').innerHTML = adj.length
     ? adj.map((a) => `<li>${esc(a.text)}<button data-id="${a.id}" title="Remover">×</button></li>`).join('')
@@ -505,7 +523,8 @@ $('#btnTestMic').onclick = () => {
   $('#micResult').textContent = 'Fale uma frase em italiano…';
   teste = listen((t) => { $('#micResult').textContent = `Ouvi: “${t}”`; }, $('#btnTestMic'));
   if (!teste) $('#micResult').textContent = '';
-  teste?.addEventListener('end', () => { teste = null; if (/^Fale/.test($('#micResult').textContent)) $('#micResult').textContent = ''; });
+  teste?.addEventListener('transcrevendo', () => { $('#micResult').textContent = 'Transcrevendo…'; });
+  teste?.addEventListener('end', () => { teste = null; if (/^(Fale|Transcrevendo)/.test($('#micResult').textContent)) $('#micResult').textContent = ''; });
 };
 $('#btnImport').onclick = async () => {
   const r = await api('/api/import', { body: { text: $('#importText').value } });

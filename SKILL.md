@@ -25,7 +25,9 @@ O progresso fica em `~/Documents/italiano-500/data/italiano.db`, o mesmo banco d
 - O aluno pode misturar português quando não souber uma palavra. Isso não é erro.
 - Comece cada resposta com a frase do aluno corrigida: `✏️ <frase correta>`.
   Palavras que vieram do português ou foram corrigidas ficam em **negrito**. Sem explicar gramática.
-- Termine sempre com uma pergunta simples. Use naturalmente as palavras das caixas 1 e 2
+- Termine sempre com uma pergunta simples e completa, sem frase no ar. Para dar o começo da resposta, use uma última
+  linha própria: `💡 Comece com: Io ho…`
+- Use naturalmente as palavras das caixas 1 e 2
   e traga 1 ou 2 de `faltam` por resposta, com tradução, quando couberem no assunto.
 - Não fale de pronúncia. Se o aluno perguntar: "use os botões 🔊 / Forvo da interface web".
 

@@ -30,6 +30,7 @@ export const speakable = (t) => t
   .replace(/```[\s\S]*?```/g, '')
   .replace(/\([^)]*\)/g, '')          // traduções entre parênteses
   .replace(/^✏️.*$/m, '')             // linha de correção
+  .replace(/^💡.*$/m, '')             // dica de resposta, em português
   .replace(/[*_#`>]/g, '')
   .replace(/\p{Extended_Pictographic}/gu, '')
   .trim();
@@ -117,11 +118,14 @@ class Ditado extends EventTarget {
     try {
       const { blob, fala, pico } = await this.#gravar();
       if (this.#cancelado) return;
-      if (!fala && !this.#parar) return toast(pico < 0.004 ? 'O microfone parece mudo: confira o volume de entrada do sistema' : 'Não ouvi nenhuma fala');
+      if (!blob) return;
+      if (!fala && pico < 0.0003) return toast('O microfone está mudo: confira o volume de entrada do sistema');
       btn?.classList.replace('rec', 'pensando');
+      this.dispatchEvent(new Event('transcrevendo'));
       const { texto } = await api('/api/voz/ouvir', { body: blob, timeout: 600_000 });
       if (this.#cancelado) return;
-      if (texto) onText(texto, true); else toast('Não entendi. Tente falar mais perto do microfone');
+      if (texto) onText(texto, true);
+      else toast(pico < 0.01 ? 'Não ouvi fala. O microfone está muito baixo: aumente o volume de entrada do sistema' : 'Não ouvi nenhuma fala');
     } catch (e) {
       if (!this.#cancelado) toast(MIC_ERRO[e.name] ?? (e instanceof OfflineError ? e.message : `Microfone: ${e.message}`));
     } finally {
@@ -149,10 +153,10 @@ class Ditado extends EventTarget {
         medidor.getFloatTimeDomainData(amostra);
         const nivel = Math.sqrt(amostra.reduce((s, x) => s + x * x, 0) / amostra.length);
         const t = performance.now() - inicio;
-        if (nivel > 0) ruido = Math.min(ruido, nivel);
+        if (nivel > 0 && t > 200) ruido = Math.min(ruido * 1.005, nivel); // o microfone leva um instante para abrir
         pico = Math.max(pico, nivel);
-        this.#btn?.style.setProperty('--nivel', Math.min(1, nivel * 12).toFixed(2));
-        if (nivel > Math.max(0.008, ruido * 3)) { falou++; ultima = t; }
+        this.#btn?.style.setProperty('--nivel', Math.max(0, Math.min(1, (20 * Math.log10(nivel || 1e-6) + 65) / 45)).toFixed(2));
+        if (nivel > Math.max(0.0008, ruido * 3)) { falou++; ultima = t; }
         const fala = falou >= 3; // 3 medidas: um estalo isolado não conta
         if ((fala && t - ultima > 1500) || (!fala && t > 8000) || t > 45_000) { if (g.state === 'recording') g.stop(); }
       }, 60);

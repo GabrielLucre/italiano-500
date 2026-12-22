@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <path fill="#17734a" d="M0 0h512v512H0z"/>
+  <text x="256" y="300" text-anchor="middle" font-family="Georgia, 'DejaVu Serif', serif" font-style="italic" font-weight="700" font-size="170" fill="#fffdf8">500</text>
+  <g transform="translate(166 344)"><path fill="#4fbf87" d="M0 0h60v26H0z"/><path fill="#fffdf8" d="M60 0h60v26H60z"/><path fill="#d33b2c" d="M120 0h60v26h-60z"/></g>
+</svg>

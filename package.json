@@ -1,12 +1,15 @@
 {
   "name": "italiano-500",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "description": "Tutor de italiano pelo método das 500 palavras, com banco SQLite e interface web.",
   "engines": { "node": ">=22.5" },
   "scripts": {
     "start": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning server.js",
+    "celular": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning celular.js",
+    "voz": "node --env-file-if-exists=.env src/voz.js",
+    "test": "node --disable-warning=ExperimentalWarning --test \"test/*.test.js\"",
     "cli": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning cli.js"
   }
 }

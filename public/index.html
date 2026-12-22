@@ -2,9 +2,13 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#fffdf8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1c1b16" media="(prefers-color-scheme: dark)">
   <title>Italiano 500</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🇮🇹</text></svg>">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icons/icon-180.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/app.css">
@@ -40,6 +44,7 @@
   </aside>
 
   <main>
+    <p class="offline-bar" role="status">Sem conexão. Os flashcards continuam funcionando.</p>
     <!-- AULA -->
     <section class="view" id="view-aula">
       <div class="chat-wrap">
@@ -49,16 +54,16 @@
             <p class="sub" id="lessonSub">Converse em italiano. Pode misturar português quando faltar palavra.</p>
           </div>
           <div class="head-actions">
-            <button class="btn ghost" id="btnGpt" title="Copia um roteiro com seu vocabulário e abre o ChatGPT">🎧 Treinar no ChatGPT voz</button>
+            <button class="btn ghost" id="btnGpt" title="Copia um roteiro com seu vocabulário e abre o ChatGPT">🎧 <span>Treinar no ChatGPT voz</span></button>
             <button class="btn ghost" id="btnEnd" hidden>Encerrar aula</button>
           </div>
         </header>
 
-        <div class="chat" id="chat">
+        <div class="chat" id="chat" role="log" aria-label="Conversa com o tutor">
           <div class="empty" id="chatEmpty">
             <div class="empty-art">Ciao!</div>
             <p>Cada palavra que você usar certo numa frase entra no contador, direto no banco.<br>Erros e palavras em português viram flashcards.</p>
-            <input id="topicInput" class="input" placeholder="Tema de hoje (opcional): comida, viagem, trabalho…">
+            <input id="topicInput" class="input" aria-label="Tema de hoje" placeholder="Tema de hoje (opcional): comida, viagem, trabalho…">
             <button class="btn primary big" id="btnStart">Começar aula</button>
           </div>
         </div>
@@ -69,13 +74,14 @@
             <button data-cmd="POR QUÊ?">POR QUÊ?</button>
             <button data-cmd="MAIS FÁCIL">MAIS FÁCIL</button>
             <button data-cmd="MAIS DIFÍCIL">MAIS DIFÍCIL</button>
+            <button id="btnAuto" aria-pressed="false" title="Ler em voz alta cada resposta do tutor">🔊 Ouvir sempre</button>
             <span class="hint">Selecione qualquer palavra para ouvir, ver no Forvo ou traduzir</span>
           </div>
           <form id="form">
-            <button type="button" class="icon-btn" id="btnMic" title="Ditar em italiano">
+            <button type="button" class="icon-btn" id="btnMic" title="Ditar em italiano" aria-label="Ditar em italiano">
               <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
             </button>
-            <textarea id="input" rows="1" placeholder="Scrivi in italiano…  (Enter envia, Shift+Enter quebra linha)"></textarea>
+            <textarea id="input" rows="1" aria-label="Sua mensagem" enterkeyhint="send" placeholder="Scrivi in italiano…" title="Enter envia, Shift+Enter quebra linha"></textarea>
             <button class="btn primary" id="btnSend">Enviar</button>
           </form>
         </div>
@@ -90,6 +96,11 @@
           <h3>Para usar na conversa</h3>
           <p class="muted small">Palavras das caixas 1 e 2 — tente encaixar.</p>
           <div class="chips" id="lessonBoxes"></div>
+        </div>
+        <div class="card">
+          <h3>Próximas das 500</h3>
+          <p class="muted small">As mais frequentes que você ainda não usou.</p>
+          <div class="chips" id="lessonFaltam"></div>
         </div>
         <div class="card">
           <h3>Ajustes ativos</h3>
@@ -110,6 +121,7 @@
           <div class="hero-text">
             <div class="hero-num"><b id="heroTotal">0</b><span>/500</span></div>
             <p id="heroMsg">palavras ativas</p>
+            <p class="small" id="heroExtras"></p>
           </div>
         </div>
         <div class="stats">
@@ -139,8 +151,32 @@
         <div><h1>Vocabulário</h1><p class="sub" id="vocabSub"></p></div>
         <button class="btn primary" id="btnAddWord">+ Adicionar palavra</button>
       </header>
+      <div class="toolbar"><div class="seg" id="vocabTabs">
+        <button data-v="minhas" class="on">Minhas palavras</button>
+        <button data-v="mapa">Lista das 500</button>
+      </div></div>
+      <div id="vocabMapa" hidden>
+        <div class="toolbar">
+          <div class="seg" id="mapaFiltro">
+            <button data-f="todas" class="on">Todas</button>
+            <button data-f="falta">Faltam</button>
+            <button data-f="cartao">Em revisão</button>
+            <button data-f="ativa">Já uso</button>
+          </div>
+          <select class="input" id="mapaCat" aria-label="Tipo de palavra">
+            <option value="">Todos os tipos</option><option value="verbo">Verbos</option><option value="nome">Substantivos</option>
+            <option value="agg">Adjetivos</option><option value="avv">Advérbios e expressões</option>
+            <option value="gram">Artigos, preposições, pronomes</option><option value="num">Números</option>
+          </select>
+          <div class="legenda" id="mapaLegenda"></div>
+        </div>
+        <div id="mapaGrade"></div>
+        <p class="muted small">Seleção de palavras do dia a dia, na ordem de frequência em legendas de filmes
+          (<a href="https://github.com/hermitdave/FrequencyWords" target="_blank" rel="noopener">FrequencyWords</a>, CC BY-SA 4.0).</p>
+      </div>
+      <div id="vocabMinhas">
       <div class="toolbar">
-        <input class="input" id="vocabSearch" placeholder="Buscar em italiano ou português…">
+        <input class="input" id="vocabSearch" type="search" aria-label="Buscar palavra" placeholder="Buscar em italiano ou português…">
         <div class="seg" id="vocabFilter">
           <button data-f="all" class="on">Todas</button>
           <button data-f="counted">Ativas</button>
@@ -155,11 +191,13 @@
         </table>
         <div class="empty-small" id="vocabEmpty" hidden>Nada por aqui ainda. Comece uma aula!</div>
       </div>
+      </div>
     </section>
 
     <!-- FLASHCARDS -->
     <section class="view" id="view-flashcards">
-      <header class="view-head"><div><h1>Flashcards</h1><p class="sub" id="fcSub"></p></div></header>
+      <header class="view-head"><div><h1>Flashcards</h1><p class="sub" id="fcSub"></p></div>
+        <div class="seg" id="treinoSeg" aria-label="Tipo de treino"></div></header>
       <div class="fc-stage" id="fcStage"></div>
     </section>
 
@@ -185,6 +223,8 @@
           <label class="field">Voz italiana <select class="input" id="voiceSel"></select></label>
           <label class="field">Velocidade <input type="range" id="rate" min="0.5" max="1.2" step="0.05"><span id="rateVal"></span></label>
           <button class="btn ghost" id="btnTestVoice">🔊 Testar: “Buongiorno, come stai?”</button>
+          <button class="btn ghost" id="btnTestMic">🎤 Testar microfone</button>
+          <p class="small" id="micResult" role="status"></p>
           <p class="muted small" id="voiceWarn"></p>
         </div>
         <div class="card">
@@ -198,6 +238,7 @@
   </main>
 
   <!-- popover de palavra -->
+  <div class="menu" id="menu" popover="auto" role="menu" aria-label="Ações" tabindex="-1"></div>
   <div class="pop" id="pop" hidden>
     <b id="popWord"></b>
     <div class="pop-actions">
@@ -212,7 +253,19 @@
   </div>
 
   <dialog id="modal"><div id="modalBody"></div></dialog>
-  <div class="toast" id="toast"></div>
+  <dialog id="login">
+    <form id="loginForm">
+      <h2>Entrar</h2>
+      <input type="text" name="username" autocomplete="username" value="italiano500" hidden>
+      <label class="field" for="current-password">Senha</label>
+      <input class="input" type="password" id="current-password" name="password" autocomplete="current-password" enterkeyhint="done" required>
+      <label class="row check"><input type="checkbox" id="showPass"> Mostrar senha</label>
+      <p class="err" id="loginErr" role="alert"></p>
+      <button class="btn primary">Entrar</button>
+      <p class="muted small">Esqueceu? Ela está em <code>APP_PASSWORD</code>, no arquivo <code>.env</code> do computador.</p>
+    </form>
+  </dialog>
+  <div class="toast" id="toast" role="status"></div>
 
   <script type="module" src="/app.js"></script>
 </body>

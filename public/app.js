@@ -1,104 +1,10 @@
 // Interface do Italiano 500. Todo estado vem da API (banco SQLite).
-const $ = (s, el = document) => el.querySelector(s);
-const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const enc = encodeURIComponent;
-
-async function api(path, opts = {}) {
-  const res = await fetch(path, {
-    method: opts.method || (opts.body ? 'POST' : 'GET'),
-    headers: { 'content-type': 'application/json' },
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || res.statusText);
-  return data;
-}
-
-function toast(msg) {
-  const t = $('#toast');
-  t.textContent = msg;
-  t.classList.add('on');
-  clearTimeout(toast.t);
-  toast.t = setTimeout(() => t.classList.remove('on'), 2600);
-}
-
-// ---------- links externos ----------
-const links = {
-  forvo: (w) => `https://pt.forvo.com/word/${enc(w)}/#it`,
-  gt: (w) => `https://translate.google.com/?sl=it&tl=pt&text=${enc(w)}&op=translate`,
-  wr: (w) => `https://www.wordreference.com/iten/${enc(w)}`,
-  rev: (w) => `https://context.reverso.net/traducao/italiano-portugues/${enc(w)}`,
-  gpt: (prompt) => `https://chatgpt.com/?q=${enc(prompt)}`,
-};
-const extLinks = (w) => `
-  <a href="${links.forvo(w)}" target="_blank" rel="noopener" title="Pronúncia no Forvo">Forvo</a>
-  <a href="${links.gt(w)}" target="_blank" rel="noopener" title="Google Tradutor">Tradutor</a>
-  <a href="${links.rev(w)}" target="_blank" rel="noopener" title="Exemplos no Reverso">Reverso</a>`;
-
-// ---------- voz (Web Speech API) ----------
-const voice = {
-  list: [],
-  get rate() { return Number(localStorage.rate || 0.85); },
-  set rate(v) { localStorage.rate = v; },
-  pick() {
-    const its = this.list.filter((v) => v.lang?.toLowerCase().startsWith('it'));
-    return its.find((v) => v.voiceURI === localStorage.voice) || its.find((v) => /google|natural|neural/i.test(v.name)) || its[0];
-  },
-};
-function loadVoices() { voice.list = speechSynthesis?.getVoices() ?? []; renderVoiceSettings(); }
-if ('speechSynthesis' in window) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
-
-const speakable = (t) => t
-  .replace(/```[\s\S]*?```/g, '')
-  .replace(/\([^)]*\)/g, '')          // traduções entre parênteses
-  .replace(/^✏️.*$/m, '')             // linha de correção
-  .replace(/[*_#`>]/g, '')
-  .replace(/\p{Extended_Pictographic}/gu, '')
-  .trim();
-
-function speak(text, slow = false) {
-  if (!('speechSynthesis' in window)) return window.open(links.gt(text), '_blank');
-  const v = voice.pick();
-  if (!v) { toast('Sem voz italiana no navegador: abrindo o Google Tradutor'); return window.open(links.gt(text), '_blank'); }
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  u.voice = v; u.lang = v.lang; u.rate = slow ? voice.rate * 0.65 : voice.rate;
-  speechSynthesis.speak(u);
-}
-
-// ---------- reconhecimento de voz ----------
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-function listen(onText, btn) {
-  if (!SR) { toast('Ditado não suportado neste navegador (use Chrome ou Edge)'); return; }
-  const r = new SR();
-  r.lang = 'it-IT'; r.interimResults = true; r.continuous = false;
-  btn?.classList.add('rec');
-  r.onresult = (e) => onText([...e.results].map((x) => x[0].transcript).join(''), e.results[e.results.length - 1].isFinal);
-  r.onerror = (e) => toast(`Microfone: ${e.error}`);
-  r.onend = () => btn?.classList.remove('rec');
-  r.start();
-  return r;
-}
-
-// ---------- gravação da própria voz ----------
-async function recordAndPlay(btn) {
-  if (btn.dataset.rec) return btn._rec.stop();
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    const rec = new MediaRecorder(stream);
-    const chunks = [];
-    rec.ondataavailable = (e) => chunks.push(e.data);
-    rec.onstop = () => {
-      stream.getTracks().forEach((t) => t.stop());
-      delete btn.dataset.rec; btn.textContent = '🎙 Gravar minha voz'; btn.classList.remove('bad');
-      new Audio(URL.createObjectURL(new Blob(chunks))).play();
-    };
-    rec.start();
-    btn._rec = rec; btn.dataset.rec = 1; btn.textContent = '⏹ Parar e ouvir'; btn.classList.add('bad');
-    setTimeout(() => rec.state === 'recording' && rec.stop(), 8000);
-  } catch { toast('Não consegui acessar o microfone'); }
-}
+import { $, $$, OfflineError, api, apiTurn, closeModal, enc, esc, extLinks, links, localDay, openModal, toast } from './util.js';
+import { hidePop, ligarSelecao } from './selecao.js';
+import { falando, listen, onVoices, shutUp, speak, speakable, unlockVoice, voice } from './voz.js';
+import { baixarCartoes, cartoesDeHoje } from './offline.js';
+import { loadFlashcards } from './treino.js';
+import { loadMapa } from './mapa.js';
 
 // ---------- roteiro para o ChatGPT voz ----------
 async function openGptVoice(focus) {
@@ -108,6 +14,7 @@ async function openGptVoice(focus) {
     ? `Quero treinar a pronúncia desta frase em italiano: "${focus}". Vou repeti-la por voz; corrija minha pronúncia som por som, em português, e peça para eu repetir até ficar bom. Depois faça 2 perguntas simples usando as mesmas palavras.`
     : `Ciao! Sou brasileiro e estou aprendendo italiano pelo método das 500 palavras (já uso ${s.total}). Vamos conversar por voz.
 Regras: fale devagar, frases curtas, quase só palavras muito frequentes. ${recent ? `Palavras que já conheço: ${recent}.` : ''}
+${s.faltam.length ? `Tente me fazer usar estas, que ainda não uso: ${s.faltam.slice(0, 8).join(', ')}.` : ''}
 ${s.caixas_1_2.length ? `Quero praticar especialmente: ${s.caixas_1_2.join(', ')}.` : ''}
 Quando eu pronunciar algo errado, me diga em português como soa e peça para eu repetir. Termine cada fala com uma pergunta.
 ${s.tema ? `Tema: ${s.tema}. ` : ''}Comece me perguntando algo simples.`;
@@ -116,44 +23,44 @@ ${s.tema ? `Tema: ${s.tema}. ` : ''}Comece me perguntando algo simples.`;
   toast('Roteiro copiado. No ChatGPT, toque no ícone de voz 🎧');
 }
 
-// ---------- popover ao selecionar palavra ----------
-const pop = $('#pop');
-let popWord = '';
-function showPop(word, x, y) {
-  popWord = word.trim().replace(/^[^\p{L}]+|[^\p{L}' ]+$/gu, '');
-  if (!popWord || popWord.length > 60) return hidePop();
-  $('#popWord').textContent = popWord;
-  pop.querySelector('[data-a=forvo]').href = links.forvo(popWord.toLowerCase());
-  pop.querySelector('[data-a=gt]').href = links.gt(popWord);
-  pop.querySelector('[data-a=wr]').href = links.wr(popWord.toLowerCase());
-  pop.querySelector('[data-a=rev]').href = links.rev(popWord.toLowerCase());
-  pop.hidden = false;
-  const r = pop.getBoundingClientRect();
-  pop.style.left = `${Math.max(8, Math.min(x - r.width / 2, innerWidth - r.width - 8))}px`;
-  pop.style.top = `${Math.max(8, y - r.height - 12)}px`;
+// ---------- texto selecionado e botão direito ----------
+async function criarCartao(word) {
+  const pt = prompt(`Tradução de "${word}" (opcional):`);
+  if (pt === null) return false;
+  try {
+    await api('/api/words', { body: { it: word, pt, card: true } });
+    toast(`“${word}” foi para a caixa 1`);
+    refreshStats();
+    return true;
+  } catch (err) { toast(err.message); return false; }
 }
-const hidePop = () => { pop.hidden = true; };
-document.addEventListener('mouseup', (e) => {
-  if (pop.contains(e.target)) return;
-  setTimeout(() => {
-    const sel = getSelection();
-    const text = sel?.toString();
-    if (!text?.trim() || !e.target.closest?.('.bubble, .fc-face, .words .ex')) return hidePop();
-    const rect = sel.getRangeAt(0).getBoundingClientRect();
-    showPop(text, rect.left + rect.width / 2, rect.top);
-  }, 10);
-});
-document.addEventListener('scroll', hidePop, true);
-pop.addEventListener('click', async (e) => {
-  const a = e.target.closest('[data-a]')?.dataset.a;
-  if (a === 'speak') speak(popWord);
-  if (a === 'slow') speak(popWord, true);
-  if (a === 'card') {
-    const pt = prompt(`Tradução de "${popWord}" (opcional):`) ?? '';
-    await api('/api/words', { body: { it: popWord, pt, card: true } });
-    toast(`“${popWord}” foi para a caixa 1`);
-    refreshStats(); hidePop();
-  }
+const aulaAberta = () => $('#view-aula').classList.contains('on') && !$('#composer').hidden && !$('#modal').open;
+ligarSelecao({
+  criarCartao,
+  perguntar: () => aulaAberta() && ((t) => {
+    $('#input').value = `PAUSA: o que significa “${t}”?`;
+    autosize(); $('#input').focus();
+  }),
+  itensDaTela(alvo, temTexto) {
+    const msg = alvo.closest('.msg.tutor');
+    const linha = alvo.closest('#wordRows tr');
+    const itens = [];
+    if (msg?.fala) itens.push(
+      { icone: '🔊', nome: 'Ouvir a resposta inteira', fazer: () => speak(msg.fala) },
+      { icone: '🎧', nome: 'Treinar no ChatGPT voz', fazer: () => openGptVoice(msg.fala) },
+    );
+    if (linha) itens.push({ icone: '✎', nome: 'Editar palavra', fazer: () => editWordModal(vocab.find((w) => w.id == linha.dataset.id)) });
+    if (falando()) itens.push({ icone: '⏹', nome: 'Parar de falar', fazer: shutUp });
+    if (temTexto || itens.length || $('#modal').open) return itens;
+    return [
+      { icone: '🔊', nome: 'Ouvir sempre as respostas', marcado: !!localStorage.autoSpeak, fazer: () => $('#btnAuto').click() },
+      { icone: '＋', nome: 'Adicionar palavra', fazer: () => editWordModal(null) },
+      location.hash !== '#flashcards' && { icone: '🗂', nome: 'Revisar flashcards', fazer: () => { location.hash = 'flashcards'; } },
+      aulaAberta() && { linha: true },
+      aulaAberta() && { icone: '🎤', nome: 'Ditar em italiano', fazer: () => $('#btnMic').click() },
+      aulaAberta() && { icone: '🏁', nome: 'Encerrar aula', fazer: () => $('#btnEnd').click() },
+    ].filter(Boolean);
+  },
 });
 
 // ---------- formatação das mensagens do tutor ----------
@@ -170,6 +77,7 @@ function metaChips(meta) {
   if (!meta) return '';
   const c = [];
   if (meta.novas?.length) c.push(`<span class="chip new">+${meta.novas.length} ${meta.novas.map(esc).join(', ')}</span>`);
+  if (meta.extras?.length) c.push(`<span class="chip" title="Palavras novas fora da lista das 500">+ extra: ${meta.extras.map(esc).join(', ')}</span>`);
   if (meta.usadas?.length) c.push(`<span class="chip">↻ ${meta.usadas.map(esc).join(', ')}</span>`);
   for (const w of meta.cards || []) c.push(`<span class="chip card">🗂 ${esc(w)}</span>`);
   for (const r of meta.revisoes || []) c.push(`<span class="chip ${r.ok ? 'ok' : 'card'}">${r.ok ? '✓' : '✗'} ${esc(r.it)} → c${r.box}</span>`);
@@ -201,6 +109,7 @@ function messageEl(m) {
   if (m.role === 'user') {
     el.innerHTML = `<div class="bubble">${esc(m.content)}</div>`;
   } else {
+    el.fala = speakable(m.content);
     el.innerHTML = `<div class="bubble">${formatTutor(m.content)}</div>
       <div class="msg-tools">
         <button data-t="speak" title="Ouvir">🔊 Ouvir</button>
@@ -211,10 +120,10 @@ function messageEl(m) {
       </div>`;
     el.addEventListener('click', (e) => {
       const t = e.target.closest('[data-t]')?.dataset.t;
-      const say = speakable(m.content);
+      const say = el.fala;
       if (t === 'speak') speak(say);
       if (t === 'slow') speak(say, true);
-      if (t === 'copy') navigator.clipboard.writeText(m.content).then(() => toast('Copiado'));
+      if (t === 'copy') navigator.clipboard?.writeText(m.content).then(() => toast('Copiado'), () => toast('Não consegui copiar'));
       if (t === 'gpt') openGptVoice(say);
     });
   }
@@ -223,27 +132,48 @@ function messageEl(m) {
 
 // ---------- AULA ----------
 const chatEl = $('#chat');
-let busy = false;
+let busy = false, rec = null;
 
+const wordChips = (words, cls, empty) => (words.length
+  ? words.map((w) => `<button class="chip ${cls}" data-w="${esc(w)}">${esc(w)}</button>`).join('')
+  : `<span class="muted small">${empty}</span>`);
+
+let pollT;
 async function loadLesson() {
-  const { lesson, messages } = await api('/api/lesson');
-  $$('.msg, .typing-wrap, .err', chatEl).forEach((n) => n.remove());
+  if (busy) return; // há uma resposta chegando nesta página: redesenhar apagaria o texto ao vivo
+  clearTimeout(pollT);
+  const { lesson: open, messages, respondendo } = await api('/api/lesson');
+  if (busy) return;
+  const lesson = messages.length || respondendo ? open : null; // aberta sem nenhuma resposta = ainda não começou
+  showLesson(lesson);
+  messages.forEach((m) => chatEl.append(messageEl(m)));
+  if (respondendo) { // a página foi recarregada (ou é outro aparelho) no meio de uma resposta
+    if (respondendo.texto !== '[INICIAR AULA]') chatEl.append(messageEl({ role: 'user', content: respondendo.texto }));
+    typing(true);
+    pollT = setTimeout(() => location.hash.slice(1) in { '': 1, aula: 1 } && loadLesson().catch(() => {}), 1500);
+  }
+  renderSide(messages);
+  scrollChat();
+}
+function showLesson(lesson) {
+  $$('.msg, .err', chatEl).forEach((n) => n.remove());
   $('#chatEmpty').hidden = !!lesson;
   $('#composer').hidden = !lesson;
   $('#btnEnd').hidden = !lesson;
-  $('#lessonTitle').textContent = lesson ? `Aula ${lesson.id}` : 'Nova aula';
+  $('#lessonTitle').textContent = lesson ? `Aula ${lesson.id ?? ''}` : 'Nova aula';
   $('#lessonSub').textContent = lesson?.topic ? `Tema: ${lesson.topic}` : 'Converse em italiano. Pode misturar português quando faltar palavra.';
-  messages.forEach((m) => chatEl.append(messageEl(m)));
-  const novas = messages.flatMap((m) => m.meta?.novas || []);
-  $('#lessonNew').innerHTML = novas.length
-    ? novas.map((w) => `<button class="chip new" data-w="${esc(w)}">${esc(w)}</button>`).join('')
-    : '<span class="muted small">Nenhuma palavra nova ainda.</span>';
-  const s = await api('/api/state');
-  $('#lessonBoxes').innerHTML = s.caixas_1_2.length
-    ? s.caixas_1_2.map((w) => `<button class="chip card" data-w="${esc(w)}">${esc(w)}</button>`).join('')
-    : '<span class="muted small">Nada ainda.</span>';
+}
+async function renderSide(messages) {
+  const novas = messages.flatMap((m) => [...(m.meta?.novas || []), ...(m.meta?.extras || [])]);
+  $('#lessonNew').innerHTML = wordChips(novas, 'new', 'Nenhuma palavra nova ainda.');
+  const s = await api('/api/state').catch(() => null);
+  if (!s) return;
+  $('#lessonBoxes').innerHTML = wordChips(s.caixas_1_2, 'card', 'Nada ainda.');
+  $('#lessonFaltam').innerHTML = s.faltam.slice(0, 10).map((f) => {
+    const [, it, pt] = f.match(/^(.+?) \((.+)\)$/);
+    return `<button class="chip" data-w="${esc(it)}" title="${esc(pt)}">${esc(it)}</button>`;
+  }).join('') || '<span class="muted small">Você já usou todas!</span>';
   $('#lessonAdj').innerHTML = s.ajustes.length ? s.ajustes.map((a) => `<li>${esc(a)}</li>`).join('') : '<li class="muted">Nenhum.</li>';
-  scrollChat();
 }
 $('.lesson-side').addEventListener('click', (e) => { const w = e.target.closest('[data-w]')?.dataset.w; if (w) speak(w); });
 const scrollChat = () => requestAnimationFrame(() => { chatEl.scrollTop = chatEl.scrollHeight; });
@@ -256,33 +186,65 @@ function typing(on) {
   }
 }
 
-async function send(text) {
-  if (busy || !text.trim()) return;
-  busy = true; $('#btnSend').disabled = true;
-  $('.err', chatEl)?.remove();
-  chatEl.append(messageEl({ role: 'user', content: text }));
-  $('#input').value = ''; autosize();
+/** Pede uma resposta ao tutor e mostra o texto conforme ele escreve. */
+async function tutorTurn(path, body) {
+  busy = true;
+  $('#btnSend').disabled = $('#btnEnd').disabled = true;
+  if (localStorage.autoSpeak) unlockVoice();
+  shutUp();
+  chatEl.setAttribute('aria-busy', 'true');
   typing(true);
+  let live = null;
   try {
-    const r = await api('/api/chat', { body: { text } });
-    typing(false);
+    const r = await apiTurn(path, body, (text) => {
+      if (!text.trim()) { live?.remove(); live = null; return typing(true); }
+      const stick = chatEl.scrollHeight - chatEl.scrollTop - chatEl.clientHeight < 80;
+      if (!live) {
+        typing(false);
+        live = document.createElement('div');
+        live.className = 'msg tutor';
+        live.innerHTML = '<div class="bubble"></div>';
+        chatEl.append(live);
+      }
+      live.firstChild.innerHTML = formatTutor(text);
+      if (stick) chatEl.scrollTop = chatEl.scrollHeight;
+    });
     chatEl.append(messageEl({ role: 'tutor', content: r.text, meta: r.meta }));
     if (r.meta?.novas?.length) celebrate(r.meta.novas.length);
-    loadLessonSide();
+    if (localStorage.autoSpeak && voice.pronta) speak(speakable(r.text));
+    api('/api/lesson').then(({ messages }) => renderSide(messages)).catch(() => {});
     refreshStats();
-  } catch (e) {
-    typing(false);
-    $$('.msg.user', chatEl).pop()?.remove();
-    $('#input').value = text;
-    chatEl.insertAdjacentHTML('beforeend', `<p class="err">⚠️ ${esc(e.message)} — sua mensagem voltou para a caixa de texto.</p>`);
   } finally {
-    busy = false; $('#btnSend').disabled = false; scrollChat(); $('#input').focus();
+    typing(false);
+    live?.remove();
+    busy = false;
+    $('#btnSend').disabled = $('#btnEnd').disabled = false;
+    chatEl.removeAttribute('aria-busy');
+    scrollChat();
   }
 }
-async function loadLessonSide() {
-  const { messages } = await api('/api/lesson');
-  const novas = messages.flatMap((m) => m.meta?.novas || []);
-  if (novas.length) $('#lessonNew').innerHTML = novas.map((w) => `<button class="chip new" data-w="${esc(w)}">${esc(w)}</button>`).join('');
+
+async function send(text) {
+  if (busy || !text.trim()) return;
+  rec?.abort();
+  $('.err', chatEl)?.remove();
+  const mine = messageEl({ role: 'user', content: text });
+  chatEl.append(mine);
+  $('#input').value = ''; autosize();
+  try {
+    await tutorTurn('/api/chat', { text });
+  } catch (e) {
+    if (e instanceof OfflineError) { // o computador pode ter terminado e gravado mesmo assim
+      const ok = await loadLesson().then(() => true, () => false);
+      if (ok && $$('.msg.user .bubble', chatEl).pop()?.textContent === text) return;
+    }
+    mine.remove();
+    if (!$('#input').value) { $('#input').value = text; autosize(); }
+    chatEl.insertAdjacentHTML('beforeend', `<p class="err" role="alert">⚠️ ${esc(e.message)}. Sua mensagem voltou para a caixa de texto.</p>`);
+    scrollChat();
+  } finally {
+    if (matchMedia('(pointer: fine)').matches) $('#input').focus();
+  }
 }
 function celebrate(n) {
   const b = $('#miniTotal');
@@ -291,39 +253,57 @@ function celebrate(n) {
 }
 
 $('#btnStart').onclick = async () => {
-  const btn = $('#btnStart');
-  btn.disabled = true; btn.textContent = 'Preparando a aula…';
+  if (busy) return;
+  const topic = $('#topicInput').value.trim();
+  showLesson({ topic });
   try {
-    await api('/api/lesson/start', { body: { topic: $('#topicInput').value } });
-    await loadLesson();
-    refreshStats();
+    await tutorTurn('/api/lesson/start', { topic });
+    $('#topicInput').value = '';
   } catch (e) { toast(e.message); }
-  btn.disabled = false; btn.textContent = 'Começar aula';
+  loadLesson().catch(() => showLesson(null));
 };
 $('#btnEnd').onclick = async () => {
-  const s = await api('/api/lesson/end', { method: 'POST', body: {} });
-  if (s) showLessonModal(s.id);
-  loadLesson(); refreshStats();
+  try {
+    const s = await api('/api/lesson/end', { method: 'POST', body: {} });
+    shutUp();
+    if (s) showLessonModal(s.id);
+    loadLesson(); refreshStats();
+  } catch (e) { toast(e.message); }
 };
+const paintAuto = () => {
+  $('#btnAuto').setAttribute('aria-pressed', String(!!localStorage.autoSpeak));
+};
+$('#btnAuto').onclick = () => {
+  if (localStorage.autoSpeak) { delete localStorage.autoSpeak; shutUp(); } else { localStorage.autoSpeak = 1; unlockVoice(); }
+  paintAuto();
+};
+paintAuto();
 $('#btnGpt').onclick = () => openGptVoice();
 $('#form').onsubmit = (e) => { e.preventDefault(); send($('#input').value); };
 $('#input').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send($('#input').value); }
+  if (e.key !== 'Enter' || e.shiftKey) return;
+  e.preventDefault();
+  if (e.isComposing || e.keyCode === 229) return; // Enter que só confirma um acento ou sugestão
+  send($('#input').value);
 });
 const autosize = () => { const i = $('#input'); i.style.height = 'auto'; i.style.height = `${Math.min(i.scrollHeight, 180)}px`; };
 $('#input').addEventListener('input', autosize);
 $$('.quick [data-cmd]').forEach((b) => (b.onclick = () => send(b.dataset.cmd)));
-let rec;
 $('#btnMic').onclick = () => {
-  if (rec) { rec.stop(); rec = null; return; }
+  if (rec) return rec.stop();
   const base = $('#input').value ? `${$('#input').value} ` : '';
   rec = listen((t) => { $('#input').value = base + t; autosize(); }, $('#btnMic'));
-  if (rec) rec.addEventListener('end', () => { rec = null; });
+  rec?.addEventListener('end', () => { rec = null; });
 };
 
 // ---------- PAINEL ----------
 async function refreshStats() {
-  const s = await api('/api/stats');
+  const s = await api('/api/stats').catch(() => null);
+  if (!s) { // sem rede, ao menos o número de cartões do aparelho
+    const n = cartoesDeHoje().length;
+    $('#dueBadge').hidden = !n; $('#dueBadge').textContent = n;
+    return null;
+  }
   const pct = Math.min(s.total / s.goal, 1);
   $('#miniTotal').textContent = s.total;
   $('#miniBar').style.width = `${pct * 100}%`;
@@ -336,10 +316,12 @@ async function refreshStats() {
 
 async function loadDashboard() {
   const s = await refreshStats();
+  if (!s) throw new OfflineError();
   $('#heroTotal').textContent = s.total;
   $('#ring').style.strokeDashoffset = 326.7 * (1 - Math.min(s.total / s.goal, 1));
   const left = s.goal - s.total;
-  $('#heroMsg').textContent = left > 0 ? `faltam ${left} para a conversa básica` : 'meta atingida — hora da gramática!';
+  $('#heroMsg').textContent = left > 0 ? `faltam ${left} para a conversa básica` : 'meta atingida: hora da gramática!';
+  $('#heroExtras').textContent = s.extras ? `+ ${s.extras} fora da lista` : '';
   $('#stToday').textContent = s.today;
   $('#stStreak').textContent = s.streak;
   $('#stLessons').textContent = s.lessons;
@@ -349,7 +331,7 @@ async function loadDashboard() {
   const map = Object.fromEntries(s.perDay.map((d) => [d.day, d]));
   const days = [...Array(30)].map((_, i) => {
     const d = new Date(); d.setDate(d.getDate() - 29 + i);
-    const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const k = localDay(d);
     return { k, d, n: map[k]?.novas || 0 };
   });
   const max = Math.max(5, ...days.map((d) => d.n));
@@ -391,19 +373,30 @@ async function showLessonModal(id) {
 }
 
 // ---------- VOCABULÁRIO ----------
-let vocabFilter = 'all';
+let vocabFilter = 'all', vocab = [];
+$('#vocabTabs').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-v]'); if (!b) return;
+  localStorage.vocabTab = b.dataset.v;
+  loadVocabView().catch((err) => toast(err.message));
+});
+function loadVocabView() {
+  const mapa = localStorage.vocabTab === 'mapa';
+  $$('#vocabTabs button').forEach((b) => b.classList.toggle('on', (b.dataset.v === 'mapa') === mapa));
+  $('#vocabMinhas').hidden = mapa; $('#vocabMapa').hidden = !mapa;
+  return Promise.all([loadVocab(), mapa && loadMapa(refreshStats)]);
+}
 async function loadVocab() {
-  const words = await api(`/api/words?q=${enc($('#vocabSearch').value)}&filter=${vocabFilter}`);
+  const words = vocab = await api(`/api/words?q=${enc($('#vocabSearch').value)}&filter=${vocabFilter}`);
   const s = await api('/api/stats');
-  $('#vocabSub').textContent = `${s.total} palavras ativas · ${Object.values(s.boxes).reduce((a, b) => a + b, 0)} com flashcard`;
+  $('#vocabSub').textContent = `${s.total} das 500 em uso${s.extras ? ` · ${s.extras} fora da lista` : ''} · ${Object.values(s.boxes).reduce((a, b) => a + b, 0)} com flashcard`;
   $('#vocabEmpty').hidden = words.length > 0;
   $('#wordRows').innerHTML = words.map((w) => `
     <tr data-id="${w.id}">
-      <td><span class="it" data-say="${esc(w.it)}" title="Ouvir">${esc(w.it)}</span>${w.counted ? '' : ' <span class="muted small">(ainda não usou)</span>'}</td>
+      <td data-l="Italiano"><span class="it" data-say="${esc(w.it)}" title="Ouvir">${esc(w.it)}</span>${w.counted ? '' : ' <span class="muted small">(ainda não usou)</span>'}${w.freq ? '' : ' <span class="muted small">extra</span>'}</td>
       <td>${esc(w.pt || '—')}</td>
       <td class="ex">${esc(w.example || '')}</td>
-      <td>${w.uses}</td>
-      <td>${w.box ? `<span class="box-dots ${w.due ? 'due' : ''}" title="${w.box === 5 ? 'aprendida' : `caixa ${w.box}${w.due ? ' · vencida' : ''}`}">${[1, 2, 3, 4, 5].map((b) => `<i class="${b <= w.box ? 'f' : ''}"></i>`).join('')}</span>` : '<span class="muted">—</span>'}</td>
+      <td data-l="Usos">${w.uses}</td>
+      <td data-l="Caixa">${w.box ? `<span class="box-dots ${w.due ? 'due' : ''}" title="${w.box === 5 ? 'aprendida' : `caixa ${w.box}${w.due ? ' · vencida' : ''}`}">${[1, 2, 3, 4, 5].map((b) => `<i class="${b <= w.box ? 'f' : ''}"></i>`).join('')}</span>` : '<span class="muted">—</span>'}</td>
       <td><div class="row-actions">
         <button data-act="say" title="Ouvir">🔊</button>
         ${extLinks(w.it)}
@@ -417,10 +410,10 @@ $('#wordRows').addEventListener('click', async (e) => {
   if (say) return speak(say);
   const act = e.target.closest('[data-act]')?.dataset.act;
   if (act === 'say') speak($('.it', tr).textContent);
-  if (act === 'edit') editWordModal((await api(`/api/words?q=${enc($('.it', tr).textContent)}`)).find((w) => w.id == tr.dataset.id));
+  if (act === 'edit') editWordModal(vocab.find((w) => w.id == tr.dataset.id));
 });
 let searchT;
-$('#vocabSearch').addEventListener('input', () => { clearTimeout(searchT); searchT = setTimeout(loadVocab, 200); });
+$('#vocabSearch').addEventListener('input', () => { clearTimeout(searchT); searchT = setTimeout(() => loadVocab().catch((e) => toast(e.message)), 200); });
 $('#vocabFilter').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   $$('#vocabFilter button').forEach((x) => x.classList.toggle('on', x === b));
@@ -445,8 +438,10 @@ function editWordModal(w) {
   $('#wordForm').onsubmit = async (e) => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target));
+    try {
     if (w) await api(`/api/words/${w.id}`, { method: 'PATCH', body: { ...f, box: f.box ? Number(f.box) : null } });
     else await api('/api/words', { body: { ...f, counted: !!f.counted } });
+    } catch (err) { return toast(err.message); }
     closeModal(); loadVocab(); refreshStats();
   };
   $('#btnDelWord')?.addEventListener('click', async () => {
@@ -455,99 +450,6 @@ function editWordModal(w) {
     closeModal(); loadVocab(); refreshStats();
   });
 }
-
-// ---------- FLASHCARDS ----------
-let fcQueue = [], fcIdx = 0, fcScore = { ok: 0, no: 0 };
-async function loadFlashcards() {
-  fcQueue = await api('/api/review'); fcIdx = 0; fcScore = { ok: 0, no: 0 };
-  renderCard();
-}
-function renderCard() {
-  const stage = $('#fcStage');
-  const w = fcQueue[fcIdx];
-  $('#fcSub').textContent = fcQueue.length ? `${Math.min(fcIdx + 1, fcQueue.length)} de ${fcQueue.length} para hoje · caixa 1 todo dia, 2 a cada 2 dias, 3 a cada 4, 4 a cada 8` : 'Caixa 1 todo dia, 2 a cada 2 dias, 3 a cada 4, 4 a cada 8. Caixa 5 = aprendida.';
-  if (!w) {
-    stage.innerHTML = `<div class="fc-done card"><div class="empty-art">${fcQueue.length ? 'Perfetto!' : 'Tutto fatto'}</div>
-      <p class="muted">${fcQueue.length ? `Você acertou ${fcScore.ok} de ${fcQueue.length}.` : 'Nenhum cartão vencido agora. Os erros da aula viram cartões automaticamente.'}</p>
-      <a class="btn primary" href="#aula">Ir para a aula</a></div>`;
-    refreshStats();
-    return;
-  }
-  stage.innerHTML = `
-    <div class="fc-progress bar"><div style="width:${(fcIdx / fcQueue.length) * 100}%"></div></div>
-    <div class="fc" id="fc"><div class="fc-inner">
-      <div class="fc-face">
-        <span class="fc-label">Como se diz em italiano?</span>
-        <div class="fc-pt">${esc(w.pt || '(sem tradução)')}</div>
-        ${w.example ? `<p class="fc-ex muted">dica: ${esc(w.example.replace(new RegExp(w.it.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig'), '____'))}</p>` : ''}
-        <span class="muted small">clique ou espaço para virar</span>
-      </div>
-      <div class="fc-face fc-back">
-        <span class="fc-box chip">caixa ${w.box}</span>
-        <span class="fc-label">${esc(w.pt || '')}</span>
-        <div class="fc-word">${esc(w.it)}</div>
-        ${w.example ? `<p class="fc-ex">“${esc(w.example)}”</p>` : ''}
-        <p class="verdict" id="verdict"></p>
-        <div class="fc-tools" onclick="event.stopPropagation()">
-          <button class="btn ghost" data-fc="say">🔊 Ouvir</button>
-          <button class="btn ghost" data-fc="slow">🐢 Devagar</button>
-          <button class="btn ghost" data-fc="rec">🎙 Gravar minha voz</button>
-          ${extLinks(w.it).replace(/<a /g, '<a class="btn ghost" ')}
-        </div>
-      </div>
-    </div></div>
-    <form class="fc-answer" id="fcForm">
-      <button type="button" class="icon-btn" id="fcMic" title="Responder falando"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
-      <input class="input" id="fcInput" placeholder="Digite ou fale a resposta (opcional) e Enter" autocomplete="off">
-    </form>
-    <div class="fc-btns">
-      <button class="btn bad" data-fc="no">Errei <span class="kbd">1</span></button>
-      <button class="btn good" data-fc="ok">Acertei <span class="kbd">2</span></button>
-    </div>`;
-  $('#fc').onclick = () => flip();
-  $('#fcForm').onsubmit = (e) => { e.preventDefault(); check($('#fcInput').value); };
-  $('#fcMic').onclick = () => listen((t, fin) => { $('#fcInput').value = t; if (fin) check(t); }, $('#fcMic'));
-  stage.onclick = (e) => {
-    const a = e.target.closest('[data-fc]')?.dataset.fc;
-    if (a === 'say') speak(w.it);
-    if (a === 'slow') speak(w.it, true);
-    if (a === 'rec') recordAndPlay(e.target.closest('button'));
-    if (a === 'ok' || a === 'no') answer(a === 'ok');
-  };
-  $('#fcInput').focus();
-}
-const norm = (s) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z' ]/g, '').trim();
-function flip(force) {
-  const fc = $('#fc'); if (!fc) return;
-  const on = force ?? !fc.classList.contains('flip');
-  fc.classList.toggle('flip', on);
-  if (on) speak(fcQueue[fcIdx].it);
-}
-function check(ans) {
-  if (!ans.trim()) return flip(true);
-  const w = fcQueue[fcIdx];
-  const ok = norm(ans) === norm(w.it);
-  flip(true);
-  const v = $('#verdict');
-  v.className = `verdict ${ok ? 'ok' : 'no'}`;
-  v.textContent = ok ? '✓ Certo!' : `Você respondeu: “${ans}”`;
-}
-async function answer(ok) {
-  const w = fcQueue[fcIdx];
-  await api('/api/review', { body: { it: w.it, ok } });
-  fcScore[ok ? 'ok' : 'no']++;
-  fcIdx++;
-  renderCard();
-}
-document.addEventListener('keydown', (e) => {
-  if (location.hash !== '#flashcards' || !fcQueue[fcIdx] || $('#modal').open) return;
-  const typingInInput = document.activeElement?.id === 'fcInput' && $('#fcInput').value;
-  if (e.key === ' ' && document.activeElement?.tagName !== 'INPUT') { e.preventDefault(); flip(); }
-  if (!typingInInput && $('#fc')?.classList.contains('flip')) {
-    if (e.key === '1') { e.preventDefault(); answer(false); }
-    if (e.key === '2') { e.preventDefault(); answer(true); }
-  }
-});
 
 // ---------- AJUSTES ----------
 async function loadSettings() {
@@ -584,15 +486,27 @@ $('#adjForm').onsubmit = async (e) => {
 };
 function renderVoiceSettings() {
   const sel = $('#voiceSel');
-  const its = voice.list.filter((v) => v.lang?.toLowerCase().startsWith('it'));
-  sel.innerHTML = its.map((v) => `<option value="${esc(v.voiceURI)}" ${voice.pick() === v ? 'selected' : ''}>${esc(v.name)} (${v.lang})</option>`).join('') || '<option>nenhuma voz italiana encontrada</option>';
-  $('#voiceWarn').textContent = its.length ? '' : 'Seu navegador não tem voz italiana. Os botões 🔊 vão abrir o Google Tradutor. No Chrome as vozes “Google italiano” vêm prontas.';
+  const its = voice.italian;
+  const doNavegador = !its.length ? null : voice.servidor ? its.find((v) => v.voiceURI === localStorage.voice) : voice.pick();
+  sel.innerHTML = (voice.servidor ? '<option value="servidor">Paola (neste computador)</option>' : '')
+    + its.map((v) => `<option value="${esc(v.voiceURI)}" ${doNavegador === v ? 'selected' : ''}>${esc(v.name)} (navegador)</option>`).join('')
+    || '<option>nenhuma voz italiana encontrada</option>';
+  $('#voiceWarn').textContent = voice.servidor ? 'A voz e o ditado rodam no seu computador: nada do que você fala é enviado para fora.'
+    : `Voz do computador indisponível: instale o uv e rode “npm run voz”.${its.length ? '' : ' Sem ela, os botões 🔊 abrem o Google Tradutor.'}`;
   $('#rate').value = voice.rate;
   $('#rateVal').textContent = `${voice.rate}×`;
 }
 $('#voiceSel').onchange = (e) => { localStorage.voice = e.target.value; };
 $('#rate').oninput = (e) => { voice.rate = e.target.value; $('#rateVal').textContent = `${e.target.value}×`; };
 $('#btnTestVoice').onclick = () => speak('Buongiorno, come stai?');
+let teste = null;
+$('#btnTestMic').onclick = () => {
+  if (teste) return teste.stop();
+  $('#micResult').textContent = 'Fale uma frase em italiano…';
+  teste = listen((t) => { $('#micResult').textContent = `Ouvi: “${t}”`; }, $('#btnTestMic'));
+  if (!teste) $('#micResult').textContent = '';
+  teste?.addEventListener('end', () => { teste = null; if (/^Fale/.test($('#micResult').textContent)) $('#micResult').textContent = ''; });
+};
 $('#btnImport').onclick = async () => {
   const r = await api('/api/import', { body: { text: $('#importText').value } });
   toast(`Importado: ${r.palavras} palavras, ${r.ajustes} ajustes`);
@@ -600,20 +514,45 @@ $('#btnImport').onclick = async () => {
   loadSettings(); refreshStats();
 };
 
+onVoices(renderVoiceSettings);
+
 // ---------- modal ----------
-function openModal(html) { $('#modalBody').innerHTML = html; $('#modal').showModal(); }
-function closeModal() { $('#modal').close(); }
 $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal' || e.target.closest('[data-close]')) closeModal(); });
+$('#modal').addEventListener('close', () => { $('#modalBody').onclick = null; });
+
+// ---------- login (só quando o servidor tem senha) ----------
+const login = $('#login');
+addEventListener('precisa-login', () => { if (!login.open) login.showModal(); });
+login.addEventListener('cancel', (e) => e.preventDefault());
+$('#showPass').onchange = (e) => { $('#current-password').type = e.target.checked ? 'text' : 'password'; };
+$('#loginForm').onsubmit = async (e) => {
+  e.preventDefault();
+  $('#loginErr').textContent = '';
+  try {
+    await api('/api/login', { body: { senha: $('#current-password').value } });
+    location.reload();
+  } catch (err) { $('#loginErr').textContent = err.message; }
+};
 
 // ---------- roteador ----------
-const views = { aula: loadLesson, painel: loadDashboard, vocabulario: loadVocab, flashcards: loadFlashcards, ajustes: loadSettings };
+const views = { aula: loadLesson, painel: loadDashboard, vocabulario: loadVocabView, flashcards: () => loadFlashcards(refreshStats), ajustes: loadSettings };
 function route() {
   const v = location.hash.slice(1) in views ? location.hash.slice(1) : 'aula';
   $$('.view').forEach((s) => s.classList.toggle('on', s.id === `view-${v}`));
-  $$('nav a').forEach((a) => a.classList.toggle('on', a.dataset.view === v));
+  $$('nav a').forEach((a) => {
+    a.classList.toggle('on', a.dataset.view === v);
+    if (a.dataset.view === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
   hidePop();
-  views[v]().catch((e) => toast(e.message));
+  views[v]().catch((e) => { if (!login.open) toast(e.message); });
 }
 addEventListener('hashchange', route);
 route();
-refreshStats();
+
+// guarda os cartões no aparelho e manda o que foi respondido sem rede
+const syncCards = () => baixarCartoes().then(refreshStats, () => {});
+addEventListener('online', syncCards);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) syncCards(); });
+if (location.hash === '#flashcards') refreshStats(); else syncCards();
+
+navigator.serviceWorker?.register('/sw.js').catch(() => {}); // só existe em HTTPS ou localhost

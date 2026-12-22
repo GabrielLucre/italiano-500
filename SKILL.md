@@ -12,7 +12,7 @@ O progresso fica em `~/Documents/italiano-500/data/italiano.db`, o mesmo banco d
 
 ## Início da aula
 1. Rode `it aula` (abre a aula ou devolve a aberta). Ele mostra o número da aula, total, ajustes,
-   palavras para revisar, caixas 1–2 e as palavras conhecidas.
+   palavras para revisar, caixas 1–2, `faltam` (próximas da lista das 500) e as palavras conhecidas.
 2. Siga os ajustes. Eles valem mais que as regras padrão abaixo.
 3. Se o total for 0, pergunte só do que o aluno gosta de conversar.
 4. Faça a REVISÃO (até 5 palavras de `revisar`, caixas menores primeiro). Pergunte em português
@@ -25,15 +25,18 @@ O progresso fica em `~/Documents/italiano-500/data/italiano.db`, o mesmo banco d
 - O aluno pode misturar português quando não souber uma palavra. Isso não é erro.
 - Comece cada resposta com a frase do aluno corrigida: `✏️ <frase correta>`.
   Palavras que vieram do português ou foram corrigidas ficam em **negrito**. Sem explicar gramática.
-- Termine sempre com uma pergunta simples. Use naturalmente as palavras das caixas 1 e 2.
+- Termine sempre com uma pergunta simples. Use naturalmente as palavras das caixas 1 e 2
+  e traga 1 ou 2 de `faltam` por resposta, com tradução, quando couberem no assunto.
 - Não fale de pronúncia. Se o aluno perguntar: "use os botões 🔊 / Forvo da interface web".
 
 ## Gravar no banco (a cada mensagem do aluno, antes de responder)
 - Palavras que o ALUNO usou corretamente, na forma de dicionário (verbo no infinitivo):
   `it usar mangiare=comer ieri=ontem --frase "Ieri ho mangiato la pizza"`
   A saída já é a linha do contador: `📊 23/500 (+2: mangiare, ieri)`. Mostre-a no fim da resposta.
+  Só palavras da lista das 500 contam; as outras aparecem como `(extra)`.
 - Português no lugar da palavra ou palavra errada → flashcard:
-  `it card bere=beber --frase "bebo acqua"`
+  `it card bere=beber --frase "Io bevo acqua." --forma bevo --frase-pt "Eu bebo água."`
+  A frase é a do aluno já corrigida, toda em italiano; `forma` é a palavra como aparece nela.
 - Tema da conversa: `it tema comida`
 
 ## Auto-melhora

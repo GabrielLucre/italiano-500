@@ -15,13 +15,16 @@ const commands = {
   usar: () => {
     const frase = flag('frase');
     const novas = [];
-    for (const a of args) if (store.useWord({ ...parseWord(a), example: frase })) novas.push(parseWord(a).it);
+    for (const a of args) {
+      const { nova, essencial } = store.useWord({ ...parseWord(a), example: frase });
+      if (nova) novas.push(parseWord(a).it + (essencial ? '' : ' (extra)'));
+    }
     const { total, goal } = store.stats();
     print(`📊 ${total}/${goal}${novas.length ? ` (+${novas.length}: ${novas.join(', ')})` : ''}`);
   },
   card: () => {
-    const frase = flag('frase');
-    for (const a of args) store.addCard({ ...parseWord(a), example: frase });
+    const extra = { example: flag('frase'), form: flag('forma'), example_pt: flag('frase-pt') };
+    for (const a of args) store.addCard({ ...parseWord(a), ...extra });
     print(`🗂️  caixa 1: ${args.map((a) => parseWord(a).it).join(', ')}`);
   },
   revisar: () => print(store.reviewWord(args[0], /^(ok|1|sim|acertou)$/i.test(args[1] || ''))),
@@ -34,6 +37,8 @@ const commands = {
   tema: () => { store.setLessonTopic(args.join(' ')); print('ok'); },
   fim: () => print(store.endLesson() ?? 'nenhuma aula aberta'),
   palavras: () => print(store.listWords({ q: args[0] || '' }).map((w) => `${w.it}${w.pt ? ` = ${w.pt}` : ''}${w.box ? ` [c${w.box}]` : ''}`).join('\n')),
+  faltam: () => print(store.wordMap().filter((e) => e.situacao === 'falta').slice(0, Number(args[0]) || 20)
+    .map((e) => `${e.n}. ${e.it} = ${e.pt}`).join('\n')),
   importar: async () => {
     let text = args.join(' ');
     if (!text) for await (const c of process.stdin) text += c;
@@ -45,8 +50,9 @@ if (!commands[cmd]) {
   print(`uso: node cli.js <comando>
   estado                          estado atual (aula, total, revisões, ajustes, palavras conhecidas)
   aula [tema]                     abre a aula (ou devolve a aberta)
-  usar w1=pt w2 ... [--frase ..]  aluno usou palavras corretamente (conta no 500)
-  card w=pt ... [--frase ..]      palavra vai para a caixa 1 (flashcard)
+  usar w1=pt w2 ... [--frase ..]  aluno usou palavras corretamente (conta no 500 se estiver na lista)
+  card w=pt [--frase ..] [--forma ..] [--frase-pt ..]   palavra vai para a caixa 1 (flashcard)
+  faltam [n]                      próximas palavras da lista das 500 que faltam usar
   revisar <palavra> ok|erro       resultado de uma revisão
   ajuste add|rm|ls <texto|id>     ajustes de auto-melhora
   tema <texto>                    tema da aula atual
